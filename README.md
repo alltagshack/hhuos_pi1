@@ -1,0 +1,90 @@
+# Pi1 hhuOS C64
+
+Bare-metal Commodore 64 emulation on a Raspberry Pi 1
+(BCM2835 / ARM1176JZF-S, ARMv6, no MMU).
+
+The project combines three code bases:
+
+- **dd-OS** (Raspberry Pi 4, AArch64): the C++ OS API, threading model,
+  scheduler ideas and the heap.
+- **pi4-irq-SystemTimer (Pi1 branch)**: the BCM2835 hardware base
+  (system timer, legacy interrupt controller, PL011 UART, mailbox
+  framebuffer) and the IRQ entry code.
+- **Arduino-C64-Emulator**: a reference for the 6502/6510 emulation and
+  the C64 memory map. The Arduino version is limited by its tiny RAM;
+  this project uses a flat 64 KiB C64 address space instead.
+
+## Goals
+
+- Bring the Pi1 IRQ base to C++ with a real preemptive scheduler.
+- Save and restore the complete thread context on IRQ entry, using the
+  thread's own stack (stack-pointer based context switch).
+- Emulate a C64 as a normal thread in the same address space.
+- Video output to the Pi framebuffer (HDMI/composite); serial console
+  for keyboard input and the monitor.
+- RAM disk with KERNAL/BASIC/chargen ROMs and PRG files.
+- No disk drive (d64) emulation. Sound is a possible future step.
+
+## Layout
+
+```
+src/
+  startup.S              boot entry, exception vectors, IRQ context switch
+  link.ld                linker script (kernel at 0x8000)
+  main.cpp               kernel entry and demo threads
+  kernel/
+    Mmio.hpp             volatile MMIO helpers
+    Critical.hpp         IRQ-disabling critical section
+    InterruptController  BCM2835 legacy interrupt controller (LIC)
+    SystemTimer          system timer, compare channel 3 as scheduler tick
+    Scheduler            round-robin scheduler and thread control blocks
+    Irq.cpp              IRQ dispatch
+  devices/
+    Uart                 PL011 UART on GPIO14/15
+```
+
+## Build
+
+The cross toolchain is bundled locally (not part of the repository):
+
+```
+toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-g++
+```
+
+Build the kernel image:
+
+```
+make
+```
+
+This produces `kernel.elf` and `kernel.img`.
+
+## Run
+
+On real hardware, copy `kernel.img` to the boot partition of an SD card
+that contains the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
+`config.txt`).
+
+For a quick test without hardware, the kernel also runs on the QEMU
+Raspberry Pi 1 machine:
+
+```
+make run-qemu
+```
+
+QEMU is only used to *run* the kernel; compilation always happens on the
+host with the cross toolchain.
+
+## Status
+
+- M0: Pi1 hardware base ported to C++ (UART, system timer, LIC).
+- M1: preemptive round-robin scheduler with full context save/restore
+  on the thread stack; verified in QEMU raspi1ap.
+- Next: framebuffer graphics, RAM disk, C64 core.
+
+See `docs/PLAN.md` for the milestone plan.
+
+## License
+
+GPL-3.0 (planned). The C64 ROMs and PRG files in `roms/` and `prg/` are
+copyrighted and are not part of the repository.

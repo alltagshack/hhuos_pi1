@@ -1,0 +1,15 @@
+# Bundled toolchain: only the documentation is tracked
+toolchain/*
+!toolchain/TOOLCHAIN.md
+
+# Copyrighted C64 ROMs and PRG files: only the placeholders are tracked
+roms/*
+!roms/.gitkeep
+prg/*
+!prg/.gitkeep
+
+# Build artifacts
+*.o
+*.d
+kernel.elf
+kernel.img
