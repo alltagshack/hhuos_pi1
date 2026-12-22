@@ -1,5 +1,14 @@
 # Milestone Plan
 
+## References
+
+- dd-OS (Master's thesis, Pi4, AArch64):
+  <https://gitlab.com/alltagshack/dd-OS/-/tree/ARMv8/src?ref_type=heads>
+- pi4-irq-SystemTimer, Pi1 branch:
+  <https://github.com/alltagshack/pi4-irq-SystemTimer/tree/someGraphics_pi1>
+- Arduino-C64-Emulator:
+  <https://github.com/michalin/Arduino-C64-Emulator>
+
 ## M0 - Pi1 base in C++
 
 Port the Pi1 system-timer project to C++ classes: UART, system timer,
@@ -25,6 +34,10 @@ Status: done, verified in QEMU raspi1ap (two demo threads alternate).
 - Replace AArch64-specific parts (startup, exception model, GIC, MMU).
 - Reuse the dd-OS thread, heap and library APIs on 32-bit ARMv6.
 - Check pointer-size assumptions.
+
+Status: in progress. `Thread`, `Scheduler`, `Queue`, `MM` and
+`MMLinkedList` are ported; `OS::mm` and the global `new`/`delete` use the
+memory manager.
 
 ## M3 - C64 core
 

@@ -1,6 +1,7 @@
-#include "InterruptController.hpp"
-#include "Scheduler.hpp"
-#include "SystemTimer.hpp"
+#include "OS.hpp"
+#include "kernel/InterruptController.hpp"
+#include "kernel/SystemTimer.hpp"
+#include "threads/Scheduler.hpp"
 
 extern "C" uint32_t* irq_dispatch(uint32_t* currentSp)
 {
@@ -8,7 +9,8 @@ extern "C" uint32_t* irq_dispatch(uint32_t* currentSp)
 
     if ((pending & (1u << SystemTimer::Irq)) != 0) {
         SystemTimer::acknowledge();
-        return Scheduler::tick(currentSp);
+        ++OS::systime;
+        return Scheduler::switchover(currentSp);
     }
 
     return currentSp;

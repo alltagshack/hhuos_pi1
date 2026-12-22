@@ -14,6 +14,14 @@ The project combines three code bases:
   the C64 memory map. The Arduino version is limited by its tiny RAM;
   this project uses a flat 64 KiB C64 address space instead.
 
+## Related projects
+
+| Project | Source | Role |
+| --- | --- | --- |
+| dd-OS (Master's thesis, Pi4) | <https://gitlab.com/alltagshack/dd-OS/-/tree/ARMv8/src?ref_type=heads> | OS API, `Thread`/`Scheduler` design, `MM` heap |
+| pi4-irq-SystemTimer (Pi1 branch) | <https://github.com/alltagshack/pi4-irq-SystemTimer/tree/someGraphics_pi1> | BCM2835 base, IRQ entry, UART, framebuffer |
+| Arduino-C64-Emulator | <https://github.com/michalin/Arduino-C64-Emulator> | 6502/6510 and C64 memory map reference |
+
 ## Goals
 
 - Bring the Pi1 IRQ base to C++ with a real preemptive scheduler.
@@ -30,17 +38,26 @@ The project combines three code bases:
 ```
 src/
   startup.S              boot entry, exception vectors, IRQ context switch
-  link.ld                linker script (kernel at 0x8000)
+  link.ld                linker script (kernel at 0x8000, heap area)
   main.cpp               kernel entry and demo threads
+  OS.hpp/.cpp            global OS objects, new/delete, C++ runtime stubs
   kernel/
     Mmio.hpp             volatile MMIO helpers
     Critical.hpp         IRQ-disabling critical section
     InterruptController  BCM2835 legacy interrupt controller (LIC)
     SystemTimer          system timer, compare channel 3 as scheduler tick
-    Scheduler            round-robin scheduler and thread control blocks
     Irq.cpp              IRQ dispatch
+  threads/
+    Thread.hpp/.cpp      abstract Thread base class (main/name)
+    Scheduler.hpp/.cpp   thread chain, switchover, kickoff trampoline
+  heap/
+    MM.hpp/.cpp          abstract memory manager
+    MMLinkedList.hpp/.cpp  chunk-based heap with join on free
+  libs/
+    Queue.hpp            FIFO queue used by the scheduler
   devices/
-    Uart                 PL011 UART on GPIO14/15
+    CPU.hpp              interrupt control and wait/idle
+    Uart.hpp/.cpp        PL011 UART on GPIO14/15
 ```
 
 ## Build
@@ -80,6 +97,8 @@ host with the cross toolchain.
 - M0: Pi1 hardware base ported to C++ (UART, system timer, LIC).
 - M1: preemptive round-robin scheduler with full context save/restore
   on the thread stack; verified in QEMU raspi1ap.
+- M2 (in progress): `Thread`, `Scheduler`, `Queue`, `MM` and
+  `MMLinkedList` ported from the Pi4 project.
 - Next: framebuffer graphics, RAM disk, C64 core.
 
 See `docs/PLAN.md` for the milestone plan.

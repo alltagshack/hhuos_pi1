@@ -54,6 +54,17 @@ _reset:
     /* Use the boot stack from .bss. */
     ldr     sp, =boot_stack_top
 
+    /* Run the C++ global constructors (.init_array). */
+    ldr     r4, =__init_array_start
+    ldr     r5, =__init_array_end
+3:
+    cmp     r4, r5
+    bhs     4f
+    ldr     r6, [r4], #4
+    blx     r6
+    b       3b
+4:
+
     bl      kernel_main
 
 _halt:
