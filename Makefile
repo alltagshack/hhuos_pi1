@@ -39,8 +39,8 @@ kernel.elf: $(OBJ)
 %.S.o: %.S
 	$(CXX) $(ASFLAGS) -c $< -o $@
 
-run-qemu: $(TARGET)
-	qemu-system-arm -M raspi1ap -kernel $(TARGET) -serial stdio -display none
+run-qemu: kernel.elf
+	qemu-system-arm -M raspi1ap -m 512 -kernel kernel.elf -serial stdio -display none
 
 clean:
 	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET)

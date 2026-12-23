@@ -76,6 +76,15 @@ make
 
 This produces `kernel.elf` and `kernel.img`.
 
+- `kernel.elf` is the linked ELF executable. It is used by QEMU, GDB and
+  other tools that understand ELF.
+- `kernel.img` is the flat binary made from it with `objcopy -O binary`.
+  The Raspberry Pi firmware does not parse ELF: on the Pi1 it loads
+  `kernel.img` as a raw image at address `0x8000`.
+
+`kernel.img` is not an SD card image. It is a single file that is copied
+to the FAT boot partition of an SD card.
+
 ## Run
 
 On real hardware, copy `kernel.img` to the boot partition of an SD card
