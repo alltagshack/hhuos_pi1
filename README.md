@@ -89,7 +89,7 @@ to the FAT boot partition of an SD card.
 
 On real hardware, copy `kernel.img` to the boot partition of an SD card
 that contains the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
-`config.txt`).
+`config.txt`). An example configuration is in `sdcard/config.txt`.
 
 For a quick test without hardware, the kernel also runs on the QEMU
 Raspberry Pi 1 machine:

@@ -1,0 +1,33 @@
+# Raspberry Pi 1 boot configuration for hhuOS-C64
+#
+# Put this file together with bootcode.bin, start.elf and kernel.img on the
+# FAT boot partition of the SD card.
+
+# Kernel file loaded by the firmware. On the Pi1 it is loaded as a raw
+# binary at address 0x8000 (kernel.img is the flat binary of kernel.elf).
+kernel=kernel.img
+
+# Memory split: 64 MB reserved for the GPU. The kernel heap ends at
+# 0x1C000000, which matches this split on a 512 MB board.
+gpu_mem=64
+
+# The kernel configures GPIO14/15 and the PL011 UART itself and requests
+# the 3 MHz UART clock through the mailbox, so the firmware should not
+# take over the serial console.
+enable_uart=0
+
+# Alternative to the mailbox clock request: let the firmware set the
+# UART clock. The kernel's 115200 baud divisor assumes 3 MHz.
+#init_uart_clock=3000000
+
+# Short firmware output.
+boot_delay=0
+disable_splash=1
+
+# Framebuffer for the C64 video output (requested by the kernel via the
+# mailbox later). These are optional defaults.
+#framebuffer_width=640
+#framebuffer_height=480
+#framebuffer_depth=32
+#framebuffer_ignore_alpha=1
+#hdmi_force_hotplug=1
