@@ -21,7 +21,7 @@ SRC_ASM   := $(shell find src -name '*.S')
 OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o)
 DEP       := $(OBJ:.o=.d)
 
-TARGET    := kernel.img
+TARGET    := sdcard/kernel.img
 
 .PHONY: all clean run-qemu
 
