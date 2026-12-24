@@ -48,6 +48,12 @@ extern Routine callmap[];
  */
 extern unsigned int lastCallId;
 
+/**
+ * Number of executed calls. Together with Scheduler::switchCount the
+ * shell command "ticks" shows how fast the system really runs.
+ */
+extern volatile unsigned long callCount;
+
 /// Reset the call map.
 void init();
 

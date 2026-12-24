@@ -67,4 +67,10 @@ void dump();
 /// Busy wait for the next scheduling event.
 void snooze();
 
+/**
+ * Number of executed context switches (only counting the switches that
+ * really change OS::context). Reported by the shell command "ticks".
+ */
+extern volatile unsigned long switchCount;
+
 } // namespace Scheduler

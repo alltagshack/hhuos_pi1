@@ -23,6 +23,7 @@ namespace {
 /* bss: initial pointers in the array are all 0 */
 Calls::Routine Calls::callmap[Calls::CONFIG::MAXCALLS];
 unsigned int Calls::lastCallId = 0;
+volatile unsigned long Calls::callCount = 0;
 
 void Calls::init()
 {
@@ -44,6 +45,8 @@ void Calls::unassign(unsigned int callid)
 
 bool Calls::report()
 {
+    ++callCount;
+
     /*
      * Frame layout of the SVC entry (see startup.S):
      *   [0..12] r0..r12, [13] lr, [14] return address, [15] SPSR

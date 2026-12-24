@@ -16,6 +16,8 @@
 #include "devices/UART0.hpp"
 #include "devices/VESA.hpp"
 
+#include "libs/CharTool.hpp"
+
 #include "apps/Shell.hpp"
 #include "apps/ClockApp.hpp"
 #include "apps/Interact.hpp"
@@ -73,6 +75,25 @@ extern "C" void kernel_main() {
         .print((OS::mm->unused())/(1024*1014), 10)
         .print("M BYTES FREE\n")
         .print("\nREADY.\n");
+
+    /*
+     * Discard everything that arrived while the kernel was booting.
+     * A partially received first line would otherwise sit in the shell
+     * input and swallow the first real command.
+     */
+    unsigned int discarded = 0;
+    while (UART0::me().readReady()) {
+        (void)UART0::me().read();
+        ++discarded;
+    }
+    if (discarded > 0) {
+        char buf[12];
+        int pos = CharTool::bit64ToStr(discarded, buf, 10, true);
+        buf[pos] = '\0';
+        OS::serial->write("boot: discarded ");
+        OS::serial->write(buf);
+        OS::serial->write(" serial bytes\n");
+    }
 
     /*
      * let the scheduler run on a non-empty chain of Threads!

@@ -317,39 +317,57 @@ bool Shell::tryExecute () {
             .print("C\n");
 
     } else if (CharTool::equal(_line, "ticks")) {
-        // measure the scheduler tick rate over one second of wall time
-        // (uses the free running 1 MHz system timer, not the ticks)
+        /*
+         * Measure the rates over one second of wall time. The counter
+         * of the free running 1 MHz system timer is used as clock, so
+         * the result does not depend on the scheduler itself.
+         */
         unsigned long systimeStart = OS::systime;
+        unsigned long callStart = Calls::callCount;
+        unsigned long switchStart = Scheduler::switchCount;
         unsigned int counterStart = PIT::me()->counter();
         while (PIT::me()->counter() - counterStart < 1000000) {
         }
-        const unsigned long delta = OS::systime - systimeStart;
 
-        char buf[20];
-        int pos = CharTool::bit64ToStr(delta, buf, 10, true);
+        const unsigned long tickDelta = OS::systime - systimeStart;
+        const unsigned long callDelta = Calls::callCount - callStart;
+        const unsigned long switchDelta = Scheduler::switchCount - switchStart;
+
+        char buf[24];
+        int pos = CharTool::bit64ToStr(tickDelta, buf, 10, true);
         buf[pos] = '\0';
-        OS::serial->write("ticks per second=");
+        OS::serial->write("ticks/s=");
         OS::serial->write(buf);
-        pos = CharTool::bit64ToStr(PIT::me()->comparator(), buf, 16, true);
+        pos = CharTool::bit64ToStr(callDelta, buf, 10, true);
         buf[pos] = '\0';
-        OS::serial->write(" comparator=0x");
+        OS::serial->write(" calls/s=");
         OS::serial->write(buf);
-        pos = CharTool::bit64ToStr(PIT::me()->counter(), buf, 16, true);
+        pos = CharTool::bit64ToStr(switchDelta, buf, 10, true);
         buf[pos] = '\0';
-        OS::serial->write(" counter=0x");
+        OS::serial->write(" switches/s=");
+        OS::serial->write(buf);
+        pos = CharTool::bit64ToStr(Scheduler::_mode, buf, 10, true);
+        buf[pos] = '\0';
+        OS::serial->write(" mode=");
         OS::serial->write(buf);
         OS::serial->write("\n");
 
-        VESA::me().print("systime delta: ");
-        VESA::me().print(delta, 10);
-        VESA::me().print(" ticks per second\ncomparator:   ");
-        VESA::me().print((long)PIT::me()->comparator(), 16, true);
-        VESA::me().print(" counter: ");
-        VESA::me().print((long)PIT::me()->counter(), 16, true);
-        VESA::me().print("\n");
+        VESA::me().print("ticks/s:     ").print(tickDelta, 10).print("\n");
+        VESA::me().print("calls/s:     ").print(callDelta, 10).print("\n");
+        VESA::me().print("switches/s:  ").print(switchDelta, 10).print("\n");
+        VESA::me().print("mode:        ").print(Scheduler::_mode, 10).print("\n");
     
     } else {
         result = false;
+        /* an unknown but non empty line is shown, so typos are visible */
+        if (_line[0] != '\0') {
+            VESA::me().print("? ");
+            VESA::me().print(_line);
+            VESA::me().print("\n");
+            OS::serial->write("? ");
+            OS::serial->write(_line);
+            OS::serial->write("\n");
+        }
     }
     
     VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::black);

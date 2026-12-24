@@ -11,6 +11,7 @@ Queue<Thread> Scheduler::chain;
 unsigned long Scheduler::_nextid;
 Thread* Scheduler::_actual;
 unsigned int Scheduler::_mode;
+volatile unsigned long Scheduler::switchCount = 0;
 
 namespace {
 
@@ -176,6 +177,7 @@ void Scheduler::switchover()
 
     /* The exception entry restores whatever OS::context points to. */
     OS::context = next->_stackPointer;
+    ++switchCount;
 }
 
 void Scheduler::run()
