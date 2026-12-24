@@ -91,7 +91,12 @@ void UART0::write(const char* buffer)
 {
     CriticalSection guard;
     while (*buffer != '\0') {
-        write(static_cast<unsigned char>(*buffer++));
+        const char c = *buffer++;
+        if (c == '\n') {
+            /* terminals expect a carriage return before the line feed */
+            write(static_cast<unsigned char>('\r'));
+        }
+        write(static_cast<unsigned char>(c));
     }
 }
 

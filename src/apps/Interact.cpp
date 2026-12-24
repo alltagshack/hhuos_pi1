@@ -26,7 +26,6 @@ void Interact::main() {
             unsigned char ch = OS::serial->read();
             if (ch == '\r') {
                 ch = '\n'; // makes shell working on raspbootcom input!!!
-                OS::serial->write('\r');
             }
 
             VESA::me().getpos(x, y);        // * cursor
@@ -85,9 +84,8 @@ void Interact::main() {
                     _esc[_cnt] = ch;
                     _cnt++;
                 } else {
-                    // add input
+                    // add input (the echo comes with the screen mirror)
                     OS::shell->addChar(ch);
-                    OS::serial->write(ch);
                     VESA::me().print(ch);
                 }
             }

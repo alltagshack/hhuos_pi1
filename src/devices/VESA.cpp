@@ -339,6 +339,16 @@ VESA& VESA::print(int& x, int& y, const char* str)
      */
     CriticalSection guard;
 
+    /*
+     * Every text that appears on the screen is mirrored to the serial
+     * port, so the whole system can be observed remotely. The cursor
+     * blink and the clock use drawString directly and are not mirrored.
+     * Newlines are converted to CRLF by UART0::write().
+     */
+    if (OS::serial != nullptr) {
+        OS::serial->write(str);
+    }
+
     int len = CharTool::len(str);
     x = _fnt->width() * x;
     y = _fnt->height() * y;

@@ -149,7 +149,7 @@ void drawScreen(unsigned long type, unsigned long code, unsigned long status)
     VESA::me().print(" F=");
     VESA::me().print((spsr >> 6) & 1, 10);
     VESA::me().print("\nThumb:           T=");
-    VESA::me().print((spsr >> 4) & 1, 10);
+    VESA::me().print((spsr >> 5) & 1, 10); // CPSR bit 5 is T
     VESA::me().print("\nMode:            ");
     switch (spsr & 0x1F) {
     case 0x10: VESA::me().print("USR (0x10)"); break;
@@ -179,6 +179,7 @@ void drawScreen(unsigned long type, unsigned long code, unsigned long status)
         }
         VESA::me().print(names[i]).print("= ");
         VESA::me().print(OS::context[i], 16, true);
+        VESA::me().print(" "); // separates the values on the serial port
     }
     VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
     VESA::me().setpos(54, 16, 54);
@@ -311,6 +312,13 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                     OS::serial->write("quit to syndrom address\n");
                     if (type == Bluescreen::PREFETCH_ABORT
                         || type == Bluescreen::DATA_ABORT) {
+                        /*
+                         * LR points 8 bytes behind the faulting
+                         * instruction, so -4 resumes at the instruction
+                         * directly after it (the alignment check that
+                         * "fault" switched on is switched off again).
+                         */
+                        OS::context[14] -= 4;
                         restoreAlignmentCheck();
                     }
                     VESA::me().offset(-1 * VESA::me()._yres, false);

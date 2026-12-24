@@ -333,29 +333,11 @@ bool Shell::tryExecute () {
         const unsigned long callDelta = Calls::callCount - callStart;
         const unsigned long switchDelta = Scheduler::switchCount - switchStart;
 
-        char buf[24];
-        int pos = CharTool::bit64ToStr(tickDelta, buf, 10, true);
-        buf[pos] = '\0';
-        OS::serial->write("ticks/s=");
-        OS::serial->write(buf);
-        pos = CharTool::bit64ToStr(callDelta, buf, 10, true);
-        buf[pos] = '\0';
-        OS::serial->write(" calls/s=");
-        OS::serial->write(buf);
-        pos = CharTool::bit64ToStr(switchDelta, buf, 10, true);
-        buf[pos] = '\0';
-        OS::serial->write(" switches/s=");
-        OS::serial->write(buf);
-        pos = CharTool::bit64ToStr(Scheduler::_mode, buf, 10, true);
-        buf[pos] = '\0';
-        OS::serial->write(" mode=");
-        OS::serial->write(buf);
-        OS::serial->write("\n");
-
         VESA::me().print("ticks/s:     ").print(tickDelta, 10).print("\n");
         VESA::me().print("calls/s:     ").print(callDelta, 10).print("\n");
         VESA::me().print("switches/s:  ").print(switchDelta, 10).print("\n");
         VESA::me().print("mode:        ").print(Scheduler::_mode, 10).print("\n");
+        VESA::me().print("threads:     ").print(Scheduler::chain.size(), 10).print("\n");
     
     } else {
         result = false;
@@ -364,9 +346,6 @@ bool Shell::tryExecute () {
             VESA::me().print("? ");
             VESA::me().print(_line);
             VESA::me().print("\n");
-            OS::serial->write("? ");
-            OS::serial->write(_line);
-            OS::serial->write("\n");
         }
     }
     
