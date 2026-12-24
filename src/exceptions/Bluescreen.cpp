@@ -10,6 +10,13 @@
 namespace {
 
 /*
+ * The bluescreen has to work autonomously in the error case. If a second
+ * fault happens while it is on screen, the abort vector resets the stack
+ * and a redraw would recurse forever - so the system halts instead.
+ */
+bool inBluescreen = false;
+
+/*
  * The bluescreen runs with interrupts disabled and redraws itself in a
  * loop until the user sends a serial command.
  */
@@ -222,6 +229,21 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
     /* Interrupts stay off: this is the end of the road. */
     __asm__ volatile("cpsid i" ::: "memory");
 
+    if (inBluescreen) {
+        /*
+         * Nested fault: no drawing, no recursion. The abort vector has
+         * already reset the exception stack, so only a minimal message
+         * on the serial port and a halt.
+         */
+        if (OS::serial != nullptr) {
+            OS::serial->write("\nNESTED FAULT - halting the system\n");
+        }
+        for (;;) {
+            __asm__ volatile("wfi" ::: "memory");
+        }
+    }
+    inBluescreen = true;
+
     const uint32_t sp = reinterpret_cast<uint32_t>(OS::context);
     mem = sp;
     base = 16;
@@ -307,6 +329,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         restoreAlignmentCheck();
                     }
                     VESA::me().offset(-1 * VESA::me()._yres, false);
+                    inBluescreen = false;
                     return true;
                 } else if (ch == 'q') {
                     OS::serial->write("quit to syndrom address\n");
@@ -322,6 +345,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         restoreAlignmentCheck();
                     }
                     VESA::me().offset(-1 * VESA::me()._yres, false);
+                    inBluescreen = false;
                     return true;
                 } else if (ch == 'r') {
                     OS::serial->write("reset\n");
@@ -340,6 +364,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                     }
                     Scheduler::switchover();
                     VESA::me().offset(-1 * VESA::me()._yres, false);
+                    inBluescreen = false;
                     return true;
                 }
             }

@@ -102,7 +102,16 @@ void UART0::write(const char* buffer)
 
 void UART0::write(unsigned char ch)
 {
+    /*
+     * Bounded wait: a dead or missing UART must not hang the kernel,
+     * especially not the bluescreen, which has to run in the error case.
+     * A live UART drains one FIFO slot in far less time than this.
+     */
+    uint32_t timeout = 200000;
     while ((Peripherals::read32(REGISTER::FLAG) & (1u << 5)) != 0) {
+        if (--timeout == 0) {
+            return; // give up instead of blocking forever
+        }
     }
     Peripherals::write32(REGISTER::DATA, ch);
 }
