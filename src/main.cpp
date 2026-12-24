@@ -72,6 +72,7 @@ extern "C" void kernel_main() {
     VESA::me().print("hhuOS Pi1\n")
         .print(kernelSize/1024, 10)
         .print("K KERNEL SIZE\n")
+        .print("build " __DATE__ " " __TIME__ "\n")
         .print((OS::mm->unused())/(1024*1014), 10)
         .print("M BYTES FREE\n")
         .print("\nREADY.\n");

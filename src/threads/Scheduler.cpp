@@ -170,6 +170,7 @@ void Scheduler::switchover()
 
     _actual = next;
     chain.warp();
+    ++next->_switches;
 
     if (next->_mode == Thread::MODE::cooperate) {
         _mode = MODE::PAUSE;

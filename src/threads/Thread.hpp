@@ -31,6 +31,9 @@ public:
     /// Start time in scheduler ticks.
     unsigned long _time;
 
+    /// Number of times this thread was scheduled (got the CPU).
+    unsigned long _switches;
+
     /// Saved stack pointer (context frame).
     uint32_t* _stackPointer;
     /// Base of the allocated stack.

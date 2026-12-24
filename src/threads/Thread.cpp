@@ -15,6 +15,7 @@ Thread::Thread(bool cooperative)
     _stack = _stackPointer;
     _stackPointer += MM::APP_STACK;
     _time = 0;
+    _switches = 0;
 }
 
 Thread::~Thread()
@@ -50,6 +51,8 @@ void Thread::dump()
     VESA::me().print(_id, 10);
     VESA::me().print(" ");
     VESA::me().print(buff);
+    VESA::me().print(" sw=");
+    VESA::me().print(_switches, 10);
 
     switch (_mode) {
     case MODE::fresh:
