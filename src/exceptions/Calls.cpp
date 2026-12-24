@@ -22,6 +22,7 @@ namespace {
 
 /* bss: initial pointers in the array are all 0 */
 Calls::Routine Calls::callmap[Calls::CONFIG::MAXCALLS];
+unsigned int Calls::lastCallId = 0;
 
 void Calls::init()
 {
@@ -53,6 +54,8 @@ bool Calls::report()
     const uint32_t instruction =
         *reinterpret_cast<volatile uint32_t*>(returnAddress - 4);
     const unsigned int callid = instruction & 0x00FFFFFF;
+
+    lastCallId = callid;
 
     if (callid >= Calls::CONFIG::MAXCALLS) {
         return false;

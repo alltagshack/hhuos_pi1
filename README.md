@@ -166,6 +166,35 @@ make run-qemu
 QEMU is only used to *run* the kernel; compilation always happens on the
 host with the cross toolchain.
 
+## Bluescreen
+
+`break` and `fault` (and every unexpected exception) end in the
+bluescreen, which is rendered into the **second half of the double
+height virtual framebuffer** – the application output is not lost and
+`q` switches back to it:
+
+```
+VESA::me().offset(VESA::me()._yres, false);   // show the bluescreen
+VESA::me().offset(-VESA::me()._yres, false);  // show the application again
+```
+
+It shows the ARMv6 register set (r0-r12, lr, pc, spsr), the SPSR
+details (flags, IRQ/FIQ mask, mode), SCTLR, the fault address/status of
+the abort registers (DFAR/DFSR, IFAR/IFSR) and a memory dump around the
+old stack pointer. The serial port offers a control menu:
+
+```
+h/i          hex or integer display
+- + b f B F 1 2   navigate the memory dump
+s            dump around the old stack
+n / q        skip the faulting instruction / resume
+r / o / p / t  reset, power off, process list, thread switch
+```
+
+The pixel order is set to BGR (`SETPXLORDR = 0`), which matches the
+`RGB_24` color encoding of the graphics library and the original Pi1
+project.
+
 ## Shell commands
 
 `help` shows the list inside the running system. Highlights:

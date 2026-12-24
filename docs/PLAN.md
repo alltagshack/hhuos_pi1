@@ -70,6 +70,14 @@ Known details:
 - `Shell::_count` is `volatile` because Interact writes it while the
   shell polls it (dd-OS compiles with `-O0`, which hides this).
 - `Semaphore` members are `volatile` for the same reason.
+- `VESA::init` sets `SETPXLORDR = 0` (BGR): byte 0 of a pixel is blue,
+  which matches the `RGB_24` encoding and the original Pi1 project.
+- The bluescreen uses the second half of the double height virtual
+  framebuffer (like the Pi4 project), so the application output stays
+  visible and `q` switches back.
+- `coco` finishes in under a second (90000 increments), `semco` takes
+  about 45 s - as documented in dd-OS ("about 1000x slower", every
+  `P()` waits for a scheduler tick).
 
 ## M3 - C64 core
 

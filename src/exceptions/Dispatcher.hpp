@@ -16,6 +16,8 @@
  */
 extern "C" uint32_t* irq_dispatch(uint32_t* sp);
 extern "C" uint32_t* svc_dispatch(uint32_t* sp);
+extern "C" uint32_t* abort_dispatch(uint32_t* sp, unsigned long type,
+    uint32_t fault, uint32_t status);
 
 namespace Dispatcher {
 

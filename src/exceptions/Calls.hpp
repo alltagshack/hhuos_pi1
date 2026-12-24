@@ -42,6 +42,12 @@ struct Routine {
 
 extern Routine callmap[];
 
+/**
+ * The id of the last decoded call (also for ids without a service
+ * routine). Used by the bluescreen to show which call failed.
+ */
+extern unsigned int lastCallId;
+
 /// Reset the call map.
 void init();
 

@@ -33,8 +33,26 @@ extern "C" uint32_t* svc_dispatch(uint32_t* sp)
 
     const bool success = Calls::report();
     if (success == false) {
-        bluescreen(Dispatcher::TYPES::DEBUG, LIC::CONFIG::SPURIOUS);
+        bluescreen(Bluescreen::DEBUG, Calls::lastCallId);
     }
+
+    Dispatcher::isDispatching = false;
+    return OS::context;
+}
+
+/*
+ * Called from the prefetch/data abort vectors in startup.S.
+ * The abort status registers are read in the vector itself.
+ * The bluescreen may return (command q/n/t), then the exception entry
+ * resumes the interrupted context.
+ */
+extern "C" uint32_t* abort_dispatch(uint32_t* sp, unsigned long type,
+    uint32_t fault, uint32_t status)
+{
+    OS::context = sp;
+    Dispatcher::isDispatching = true;
+
+    bluescreen(type, fault, status);
 
     Dispatcher::isDispatching = false;
     return OS::context;
@@ -105,7 +123,7 @@ void Dispatcher::dispatch()
     while (spi != LIC::CONFIG::SPURIOUS) {
         const bool success = Dispatcher::report(spi);
         if (success == false) {
-            bluescreen(Dispatcher::TYPES::IRQ, spi);
+            bluescreen(Bluescreen::IRQ, spi);
         }
         LIC::clear(spi);
         spi = LIC::pending();

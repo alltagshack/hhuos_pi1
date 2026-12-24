@@ -108,26 +108,38 @@ software_vector:
     rfeia   sp!
 
 /*
- * Abort handlers: the registers of the faulting context are saved and
- * printed by abort_debug(), the system then ends in the bluescreen.
+ * Abort handlers: the full context of the faulting code is saved on its
+ * stack (like the other exceptions), the abort status registers are read
+ * here and the bluescreen is shown. It may return (command q/n/t), then
+ * the context is restored and execution resumes.
  */
 prefetch_vector:
+    srsdb   sp!, #0x13          /* LR_abt (fault+8) + SPSR_abt -> SVC stack */
     cpsid   if, #0x13
-    ldr     sp, =exception_stack_top
-    push    {r0-r12, lr}
-    mov     r1, #4              /* Bluescreen::PREFETCH_ABORT */
+    push    {r0-r12, lr}        /* full context of the faulting code */
     mov     r0, sp
-    bl      abort_debug
-    b       _halt
+    mov     r1, #4              /* Bluescreen::PREFETCH_ABORT */
+    mrc     p15, 0, r2, c6, c0, 2   /* IFAR: faulting instruction */
+    mrc     p15, 0, r3, c5, c0, 1   /* IFSR: abort status */
+    ldr     sp, =exception_stack_top
+    bl      abort_dispatch
+    mov     sp, r0
+    pop     {r0-r12, lr}
+    rfeia   sp!
 
 data_vector:
+    srsdb   sp!, #0x13          /* LR_abt (fault+8) + SPSR_abt -> SVC stack */
     cpsid   if, #0x13
-    ldr     sp, =exception_stack_top
-    push    {r0-r12, lr}
-    mov     r1, #5              /* Bluescreen::DATA_ABORT */
+    push    {r0-r12, lr}        /* full context of the faulting code */
     mov     r0, sp
-    bl      abort_debug
-    b       _halt
+    mov     r1, #5              /* Bluescreen::DATA_ABORT */
+    mrc     p15, 0, r2, c6, c0, 0   /* DFAR: faulting address */
+    mrc     p15, 0, r3, c5, c0, 0   /* DFSR: abort status */
+    ldr     sp, =exception_stack_top
+    bl      abort_dispatch
+    mov     sp, r0
+    pop     {r0-r12, lr}
+    rfeia   sp!
 
 .section ".bss"
 .align 3

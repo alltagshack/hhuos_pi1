@@ -46,7 +46,7 @@ void VESA::init(int width, int height, int colres)
     GpuMbox::_callBuffer[21] = GpuMbox::TAG::SETPXLORDR;
     GpuMbox::_callBuffer[22] = 4;
     GpuMbox::_callBuffer[23] = 4;
-    GpuMbox::_callBuffer[24] = 1; // RGB
+    GpuMbox::_callBuffer[24] = 0; // BGR: byte 0 is blue (RGB_24 order)
 
     GpuMbox::_callBuffer[25] = GpuMbox::TAG::GETFB;
     GpuMbox::_callBuffer[26] = 8;
