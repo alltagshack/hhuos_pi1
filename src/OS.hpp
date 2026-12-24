@@ -1,16 +1,47 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
-class MM;
+#include "heap/MM.hpp"
+
+class Serial;
+class Shell;
 
 /*
- * Global OS objects and values.
+ * OS namespace.
+ * It collects some very important objects and values of the system.
  */
 namespace OS {
-    /// Scheduler ticks since boot (1 tick = 1 ms).
-    extern volatile unsigned long systime;
 
-    /// The active memory manager.
-    extern MM* mm;
-}
+/// Counts the PIT ticks (1 tick = 10 ms).
+extern volatile unsigned long systime;
+
+/// The active memory manager.
+extern MM* mm;
+
+/// The shell thread.
+extern Shell* shell;
+
+/// The serial interface (used as keyboard replacement).
+extern Serial* serial;
+
+/// Address of the ramdisk (ROMs and PRG files).
+extern uint64_t ramdiskAddr;
+
+/**
+ * Context frame of the currently dispatched thread.
+ * The assembly exception entry stores the frame on the stack of the
+ * interrupted thread and passes the pointer to the dispatcher; this is
+ * the Pi1 counterpart of the os_regs array in the Pi4 project.
+ */
+extern uint32_t* context;
+
+} // namespace OS
+
+void* operator new(size_t size);
+void* operator new[](size_t size);
+void operator delete(void* ptr);
+void operator delete[](void* ptr);
+void operator delete(void* ptr, size_t size);
+void operator delete[](void* ptr, size_t size);

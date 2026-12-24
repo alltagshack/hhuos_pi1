@@ -9,18 +9,22 @@
  * Scheduler (ported from the Pi4 project).
  *
  * The chain contains all scheduled threads. The actual running thread is
- * tracked in _actual; the boot context is represented by _actual == nullptr
- * until the first switch.
+ * tracked in _actual; until the first switch it is nullptr, which means
+ * the boot context (idle loop in Scheduler::run()) is running.
+ *
+ * Pi1 difference: the context frame of a thread lives on its own stack
+ * and OS::context points to the frame of the currently dispatched
+ * thread (the Pi1 counterpart of the os_regs array).
  */
 namespace Scheduler {
 
 /// The chain contains the scheduled threads.
 extern Queue<Thread> chain;
 
-/// Counter for thread ids.
+/// A counter to give threads an id.
 extern unsigned long _nextid;
 
-/// Makes it easy to access the actual running thread.
+/// Makes it easy to access the actual running Thread.
 extern Thread* _actual;
 
 /// Scheduler state.
@@ -35,7 +39,7 @@ extern unsigned int _mode;
 /// Add a thread to the scheduler.
 void add(Thread* thread);
 
-/// Mark a thread to be killed and removed on the next switchover.
+/// Mark a thread to be killed; it is removed on the next switchover.
 void kill(Thread* thread);
 
 /// Search a thread by id and kill it.
@@ -45,16 +49,16 @@ void kill(unsigned long tid);
 bool exists(Thread* thread);
 
 /**
- * Called by the IRQ handler.
- * Saves the current stack pointer in the running thread and returns the
- * stack pointer of the next thread.
+ * The switch-to-thread routine used by the PIT trigger and the calls
+ * during an exception. It stores the frame of the running thread and
+ * lets OS::context point to the frame of the next one.
  */
-uint32_t* switchover(uint32_t* currentSp);
+void switchover();
 
-/// Initial settings before adding threads and calling run().
+/// Some initial sets before adding Threads and run().
 void init();
 
-/// Start scheduling (enables interrupts and enters the idle loop).
+/// This starts the scheduling to work (enables interrupts, idle loop).
 void run();
 
 /// Run dump() for each thread in the chain.

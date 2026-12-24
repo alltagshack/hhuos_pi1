@@ -5,8 +5,14 @@
 #include "Critical.hpp"
 #include "heap/MM.hpp"
 
-volatile unsigned long OS::systime = 0;
-MM* OS::mm = nullptr;
+namespace OS {
+volatile unsigned long systime = 0;
+MM* mm = nullptr;
+Shell* shell = nullptr;
+Serial* serial = nullptr;
+uint64_t ramdiskAddr = 0x1C0000; ///< initial default value
+uint32_t* context = nullptr;
+} // namespace OS
 
 extern "C" void* __dso_handle;
 
@@ -28,7 +34,8 @@ extern "C" int atexit(void (*)())
 
 /*
  * All heap operations are protected against preemption by the scheduler.
- * In IRQ context the critical section restores the already disabled state.
+ * In exception context the critical section restores the already
+ * disabled state.
  */
 void* operator new(size_t size)
 {

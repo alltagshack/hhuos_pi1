@@ -2,7 +2,8 @@
 
 #include "OS.hpp"
 #include "devices/CPU.hpp"
-#include "devices/Uart.hpp"
+#include "devices/PIT.hpp"
+#include "devices/VESA.hpp"
 #include "heap/MM.hpp"
 #include "threads/Scheduler.hpp"
 
@@ -42,37 +43,39 @@ void Thread::start()
 
 void Thread::dump()
 {
-    Uart::puts(" ");
-    Uart::putDec(_id);
-    Uart::puts(" ");
-    Uart::putDec(OS::systime - _time);
-    Uart::puts("ms ");
+    static char buff[MAXNAMELEN];
+    PIT::me()->stampToTime(OS::systime - _time, buff);
+
+    VESA::me().print(" ");
+    VESA::me().print(_id, 10);
+    VESA::me().print(" ");
+    VESA::me().print(buff);
 
     switch (_mode) {
     case MODE::fresh:
-        Uart::puts("fresh     ");
+        VESA::me().print(" fresh     ");
         break;
     case MODE::young:
-        Uart::puts("young     ");
+        VESA::me().print(" young     ");
         break;
     case MODE::normal:
-        Uart::puts("normal    ");
+        VESA::me().print(" normal    ");
         break;
     case MODE::co_fresh:
-        Uart::puts("co. fresh ");
+        VESA::me().print(" co. fresh ");
         break;
     case MODE::co_young:
-        Uart::puts("co. young ");
+        VESA::me().print(" co. young ");
         break;
     case MODE::cooperate:
-        Uart::puts("cooperate ");
+        VESA::me().print(" cooperate ");
         break;
     default:
-        Uart::puts("KILLED    ");
+        VESA::me().print(" KILLED    ");
         break;
     }
 
-    Uart::puts("'");
-    Uart::puts(name());
-    Uart::puts("'\n");
+    VESA::me().print("'");
+    VESA::me().print(name());
+    VESA::me().print("'\n");
 }

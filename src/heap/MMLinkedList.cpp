@@ -1,6 +1,6 @@
 #include "heap/MMLinkedList.hpp"
 
-#include "devices/Uart.hpp"
+#include "devices/VESA.hpp"
 
 /* Provided by the linker script. */
 extern "C" uint8_t __heap_start[];
@@ -212,49 +212,51 @@ uint32_t MMLinkedList::unused()
 
 void MMLinkedList::dump(Chunk* node)
 {
-    Uart::puts("  id ");
-    Uart::putDec(node->_id);
-    Uart::puts(" size ");
-    Uart::putDec(node->_size);
-    Uart::puts(" +");
-    Uart::putDec(node->_dif);
-    Uart::puts(" type ");
+    VESA::me().print("  id ");
+    VESA::me().print(node->_id, 10);
+    VESA::me().print(" size ");
+    VESA::me().print(node->_size, 10);
+    VESA::me().print(" +");
+    VESA::me().print(node->_dif, 10);
+    VESA::me().print(" type ");
 
     switch (node->_type) {
     case ChType::Used:
-        Uart::puts("used");
+        VESA::me().print("used");
         break;
     case ChType::Recyc:
-        Uart::puts("recyc");
+        VESA::me().print("recyc");
         break;
     case ChType::Reused:
-        Uart::puts("reused");
+        VESA::me().print("reused");
         break;
     case ChType::Rest:
-        Uart::puts("rest");
+        VESA::me().print("rest");
         break;
     case ChType::Joined:
-        Uart::puts("joined");
+        VESA::me().print("joined");
         break;
     default:
-        Uart::puts("free");
+        VESA::me().print("free");
         break;
     }
 
-    Uart::puts(" ptr ");
-    Uart::putHex(reinterpret_cast<uint32_t>(node) + sizeof(Chunk));
-    Uart::puts("\n");
+    VESA::me().print(" ptr ");
+    VESA::me().print(
+        static_cast<uint32_t>(reinterpret_cast<uint32_t>(node) + sizeof(Chunk)),
+        16);
+    VESA::me().print("\n");
 }
 
 void MMLinkedList::dump()
 {
-    Uart::puts("heap total: ");
-    Uart::putDec(_total);
-    Uart::puts(" used: ");
-    Uart::putDec(static_cast<uint32_t>(_used));
-    Uart::puts(" requested: ");
-    Uart::putDec(_requested);
-    Uart::puts("\n");
+    VESA::me().print("heap total: ");
+    VESA::me().print(_total, 10);
+    VESA::me().print(" used: ");
+    VESA::me().print(static_cast<uint32_t>(_used), 10);
+    VESA::me().print(" requested: ");
+    VESA::me().print(_requested, 10);
+    VESA::me().print("\n");
 
     for (Chunk* node = _head; node != CNULL; node = node->_next) {
         dump(node);

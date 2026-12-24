@@ -9,6 +9,7 @@ ARCH      := -mcpu=arm1176jzf-s -marm -mfloat-abi=soft
 INCLUDES  := -Isrc -Isrc/kernel -Isrc/devices
 
 CXXFLAGS  := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra \
+             -Wno-write-strings \
              -ffreestanding -fno-exceptions -fno-rtti \
              -fno-threadsafe-statics -fno-use-cxa-atexit \
              -fno-stack-protector $(INCLUDES) -MMD -MP

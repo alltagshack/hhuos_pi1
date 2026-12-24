@@ -1,8 +1,11 @@
-#include "threads/Scheduler.hpp"
+#include "Scheduler.hpp"
 
 #include "OS.hpp"
 #include "devices/CPU.hpp"
+#include "threads/OYieldCall.hpp"
+#include "threads/PauseCall.hpp"
 #include "threads/Thread.hpp"
+#include "threads/YieldCall.hpp"
 
 Queue<Thread> Scheduler::chain;
 unsigned long Scheduler::_nextid;
@@ -11,14 +14,10 @@ unsigned int Scheduler::_mode;
 
 namespace {
 
-/// Saved stack pointer of the boot/idle context.
-uint32_t* idleSp = nullptr;
-
-} // namespace
-
 /*
- * Entry trampoline for a fresh thread. It runs on the new thread's stack and
- * receives the Thread pointer in r0 (restored from the initial context frame).
+ * Entry trampoline for a fresh thread. It runs on the new thread's
+ * stack and receives the Thread pointer in r0 (restored from the
+ * initial context frame).
  */
 void kickoff(Thread* thread)
 {
@@ -31,17 +30,16 @@ void kickoff(Thread* thread)
     thread->start();
 }
 
-namespace {
-
 /*
- * Build the initial context frame for a fresh thread:
+ * Build the initial context frame for a fresh thread. It has the same
+ * layout as the frame built by the exception entry in startup.S:
  *
- *   [sp + 56] SPSR_irq      (restored into CPSR by RFE)
- *   [sp + 52] LR_irq        (restored into PC by RFE) -> kickoff
- *   [sp + 48] LR_svc
- *   [sp + 44] r12
+ *   [15] SPSR       (restored into CPSR by RFE)
+ *   [14] return addr (restored into PC by RFE) -> kickoff
+ *   [13] lr
+ *   [12] r12
  *   ...
- *   [sp +  0] r0           -> Thread pointer
+ *   [ 0] r0         -> Thread pointer
  */
 void setupFresh(Thread* thread)
 {
@@ -49,7 +47,7 @@ void setupFresh(Thread* thread)
 
     *--sp = 0x53; /* SPSR: SVC mode, IRQ enabled, FIQ disabled */
     *--sp = reinterpret_cast<uint32_t>(kickoff);
-    *--sp = 0; /* LR_svc */
+    *--sp = 0; /* lr */
     for (int i = 0; i < 13; ++i) {
         *--sp = 0; /* r12 ... r0 */
     }
@@ -64,7 +62,10 @@ void Scheduler::init()
     _mode = MODE::NON_INIT;
     _nextid = 1;
     _actual = nullptr;
-    idleSp = nullptr;
+
+    YieldCall::me()->plugin();
+    OYieldCall::me()->plugin();
+    PauseCall::me()->plugin();
 }
 
 void Scheduler::add(Thread* thread)
@@ -118,25 +119,25 @@ void Scheduler::dump()
     }
 }
 
-uint32_t* Scheduler::switchover(uint32_t* currentSp)
+void Scheduler::switchover()
 {
     if (_mode == MODE::PREEMPT_BUT_PAUSE) {
-        return currentSp;
+        return;
     }
 
     if (_mode == MODE::PAUSE) {
         _mode = MODE::PREEMPT_BUT_PAUSE;
-        return currentSp;
+        return;
     }
 
     if (_mode == MODE::NON_INIT || chain.isEmpty()) {
         _actual = nullptr;
-        return currentSp;
+        return;
     }
 
     Thread* actual = _actual;
 
-    /* Find the next runnable thread; drop killed threads at the chain head. */
+    /* Find the next runnable thread; drop killed threads at the head. */
     Thread* next = chain.first();
     while (next->_mode == Thread::MODE::killed) {
         chain.pop();
@@ -144,16 +145,14 @@ uint32_t* Scheduler::switchover(uint32_t* currentSp)
 
         if (chain.isEmpty()) {
             _actual = nullptr;
-            return idleSp != nullptr ? idleSp : currentSp;
+            return;
         }
         next = chain.first();
     }
 
-    if (actual == nullptr) {
-        /* First switch: the boot context becomes the idle context. */
-        idleSp = currentSp;
-    } else if (actual->_mode != Thread::MODE::killed) {
-        actual->_stackPointer = currentSp;
+    if (actual != nullptr && actual->_mode != Thread::MODE::killed) {
+        /* Save the context frame of the running thread. */
+        actual->_stackPointer = OS::context;
 
         if (actual->_mode == Thread::MODE::young) {
             actual->_mode = Thread::MODE::normal;
@@ -175,7 +174,8 @@ uint32_t* Scheduler::switchover(uint32_t* currentSp)
         _mode = MODE::PAUSE;
     }
 
-    return next->_stackPointer;
+    /* The exception entry restores whatever OS::context points to. */
+    OS::context = next->_stackPointer;
 }
 
 void Scheduler::run()

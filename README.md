@@ -6,7 +6,7 @@ Bare-metal Commodore 64 emulation on a Raspberry Pi 1
 The project combines three code bases:
 
 - **dd-OS** (Raspberry Pi 4, AArch64): the C++ OS API, threading model,
-  scheduler ideas and the heap.
+  scheduler ideas, heap, graphics stack and the application threads.
 - **pi4-irq-SystemTimer (Pi1 branch)**: the BCM2835 hardware base
   (system timer, legacy interrupt controller, PL011 UART, mailbox
   framebuffer) and the IRQ entry code.
@@ -18,7 +18,7 @@ The project combines three code bases:
 
 | Project | Source | Role |
 | --- | --- | --- |
-| dd-OS (Master's thesis, Pi4) | <https://gitlab.com/alltagshack/dd-OS/-/tree/ARMv8/src?ref_type=heads> | OS API, `Thread`/`Scheduler` design, `MM` heap |
+| dd-OS (Master's thesis, Pi4) | <https://gitlab.com/alltagshack/dd-OS/-/tree/ARMv8/src?ref_type=heads> | OS API, `Thread`/`Scheduler` design, `MM` heap, apps |
 | pi4-irq-SystemTimer (Pi1 branch) | <https://github.com/alltagshack/pi4-irq-SystemTimer/tree/someGraphics_pi1> | BCM2835 base, IRQ entry, UART, framebuffer |
 | Arduino-C64-Emulator | <https://github.com/michalin/Arduino-C64-Emulator> | 6502/6510 and C64 memory map reference |
 
@@ -37,35 +37,78 @@ The project combines three code bases:
 
 ```
 src/
-  startup.S              boot entry, exception vectors, IRQ context switch
+  startup.S              boot entry, exception vectors, IRQ/SVC/abort entry
   link.ld                linker script (kernel at 0x8000, heap area)
-  main.cpp               kernel entry and demo threads
+  main.cpp               kernel entry, creates Shell/Interact/ClockApp
   OS.hpp/.cpp            global OS objects, new/delete, C++ runtime stubs
   kernel/
-    Mmio.hpp             volatile MMIO helpers
     Critical.hpp         IRQ-disabling critical section
-    InterruptController  BCM2835 legacy interrupt controller (LIC)
-    SystemTimer          system timer, compare channel 3 as scheduler tick
-    Irq.cpp              IRQ dispatch
+  exceptions/
+    ServiceRoutine       interface of every interrupt/call service routine
+    Dispatcher           IRQ dispatch: assign()/report() over the LIC
+    Calls                software interrupt dispatcher (svc based calls)
+    LIC                  BCM2835 legacy interrupt controller
+    Bluescreen           exception end of life (prints type/code/registers)
+    RisingEdge           GPIO rising edge service routine
+    PsDumpCall           "ps" system call
+    SysinfoCall          "sysinfo" system call
   threads/
     Thread.hpp/.cpp      abstract Thread base class (main/name)
     Scheduler.hpp/.cpp   thread chain, switchover, kickoff trampoline
+    YieldCall/PauseCall/OYieldCall   call service routines
   heap/
     MM.hpp/.cpp          abstract memory manager
     MMLinkedList.hpp/.cpp  chunk-based heap with join on free
   libs/
     Queue.hpp            FIFO queue used by the scheduler
+    SimpleThread         thread with a function pointer as main()
+    Semaphore            counting semaphore (PAUSE/OYIELD based)
+    BoundedBuffer        producer/consumer buffer on top of it
     CharTool             number/string conversion helpers
-    Font, fonts/         font abstraction and the Acorn 8x8 font
+    Font, fonts/         font abstraction and the fonts
     Graphics.hpp/.cpp    framebuffer primitives (pixel, line, rect, ...)
     Sprite.hpp, Byte.hpp small helper types
+  apps/
+    Shell                command shell (serial input)
+    Interact             serial console: echo, cursor, escape sequences
+    ClockApp             digital clock in the upper right
+    VClockApp, AntApp, WormApp, TurmiteApp, GlowFontApp   graphic apps
+    CoCountApp           cooperative counting test
+    SemCountApp          semaphore counting test
+    BufferedFactoryApp   bounded buffer test
+    RotEncoderApp        GPIO rotation encoder
   devices/
     CPU.hpp              interrupt control and wait/idle
-    Peripherals.hpp      BCM2835 base addresses and MMIO helpers
-    GpuMbox.hpp/.cpp     VideoCore mailbox
+    Peripherals.hpp      BCM2835 base addresses
+    PIT                  system timer as a service routine (10 ms tick)
+    GpuMbox              VideoCore mailbox
+    Gpio                 GPIO (BCM2835 pull up/down sequence)
+    UART0, Serial        PL011 on GPIO14/15 as keyboard replacement
     VESA.hpp/.cpp        text console on the framebuffer (cursor, colors)
-    Uart.hpp/.cpp        PL011 UART on GPIO14/15
+    Clocks/Temperature/Revision/Power   mailbox based services
 ```
+
+## Kernel design
+
+The kernel runs everything in SVC mode (like the Pi4 project runs in
+EL1). All threads share one address space, there is no MMU.
+
+**Exception entry** (see `startup.S`): `SRSDB` stores LR and SPSR on the
+SVC stack of the interrupted thread, then the full register context is
+pushed there. C code runs on a separate exception stack. The dispatcher
+works with one pointer per thread (`OS::context`), the Pi1 counterpart
+of the `os_regs` array of the Pi4 project; the assembly entry restores
+whatever `OS::context` points to.
+
+**Calls** (`svc` instruction): the call id is taken from the `svc`
+instruction itself. Because an SVC exception in SVC mode overwrites the
+banked link register, `Calls::calling()` wraps the instruction in
+`push/pop lr`.
+
+**No C library**: everything is compiled with `-ffreestanding` and
+linked with `-nostdlib`, so `std::function` is not available; the
+thread helpers use plain function pointers (all call sites use
+capture-less lambdas).
 
 ## Video output
 
@@ -96,13 +139,13 @@ Build the kernel image:
 make
 ```
 
-This produces `kernel.elf` and `kernel.img`.
+This produces `kernel.elf` and `sdcard/kernel.img`.
 
 - `kernel.elf` is the linked ELF executable. It is used by QEMU, GDB and
   other tools that understand ELF.
-- `kernel.img` is the flat binary made from it with `objcopy -O binary`.
-  The Raspberry Pi firmware does not parse ELF: on the Pi1 it loads
-  `kernel.img` as a raw image at address `0x8000`.
+- `sdcard/kernel.img` is the flat binary made from it with
+  `objcopy -O binary`. The Raspberry Pi firmware does not parse ELF: on
+  the Pi1 it loads `kernel.img` as a raw image at address `0x8000`.
 
 `kernel.img` is not an SD card image. It is a single file that is copied
 to the FAT boot partition of an SD card.
@@ -123,6 +166,20 @@ make run-qemu
 QEMU is only used to *run* the kernel; compilation always happens on the
 host with the cross toolchain.
 
+## Shell commands
+
+`help` shows the list inside the running system. Highlights:
+
+```
+rev, temp, rate     board revision, CPU temperature, ARM clock rate
+mem, new, del       heap information and test allocations
+ps, kill            process list and kill a thread
+clock, vclock       clock apps
+ant, worm, turmite  graphic apps
+double 123.45       float operation test
+call, break, fault  system call / bluescreen tests
+```
+
 ## Status
 
 - M0: Pi1 hardware base ported to C++ (UART, system timer, LIC).
@@ -131,6 +188,9 @@ host with the cross toolchain.
 - M2: `Thread`, `Scheduler`, `Queue`, `MM`, `MMLinkedList` ported from
   the Pi4 project, plus `GpuMbox`, `Graphics`, `Font`, `CharTool` and
   the `VESA` text console with framebuffer output.
+- M2b: exception framework (`Dispatcher`, `Calls`, `LIC`, `Bluescreen`),
+  the dd-OS apps (Shell, Interact serial only, ClockApp and the graphic
+  test apps) and the dd-OS style `main()`.
 - Next: RAM disk, C64 core.
 
 See `docs/PLAN.md` for the milestone plan.

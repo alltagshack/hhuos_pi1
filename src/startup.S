@@ -1,14 +1,19 @@
 /*
- * Boot entry and IRQ entry for the Raspberry Pi 1 (ARM1176JZF-S, ARMv6).
+ * Boot entry and exception vectors for the Raspberry Pi 1
+ * (ARM1176JZF-S, ARMv6).
  *
- * IRQ entry design:
- *   - The IRQ mode stack is banked and must not be used for the thread context.
- *   - SRSDB stores LR_irq and SPSR_irq on the SVC stack of the interrupted
- *     thread. After switching to SVC mode, the complete register context is
- *     pushed there as well.
- *   - The scheduler therefore only has to save and restore one stack pointer
- *     per thread; the saved pointer addresses the full context frame.
- *   - C code runs on a separate IRQ stack.
+ * Context switch design:
+ *   - The mode stacks (IRQ, SVC, ...) are banked and must not be used
+ *     for the thread context.
+ *   - SRSDB stores LR and SPSR on the SVC stack of the interrupted
+ *     thread. After switching to SVC mode the complete register context
+ *     is pushed there as well.
+ *   - The dispatcher therefore only works with one pointer per thread
+ *     (OS::context); the saved pointer addresses the full frame.
+ *   - C code runs on a separate exception stack.
+ *
+ * Frame layout (16 words, 8 byte aligned):
+ *   [0..12] r0..r12   [13] lr   [14] return address   [15] SPSR
  */
 
 .section ".text.boot"
@@ -26,9 +31,9 @@ _start:
 
 reset_handler:      .word _reset
 undefined_handler:  .word _reset
-software_handler:   .word _reset
-prefetch_handler:   .word _reset
-data_handler:       .word _reset
+software_handler:   .word software_vector
+prefetch_handler:   .word prefetch_vector
+data_handler:       .word data_vector
 unused_handler:     .word _reset
 irq_handler:        .word interrupt_vector
 fiq_handler:        .word _reset
@@ -71,17 +76,58 @@ _halt:
     wfi
     b       _halt
 
+/*
+ * IRQ entry: save the context of the interrupted thread on its own
+ * SVC stack and hand it over to the dispatcher.
+ */
 interrupt_vector:
     sub     lr, lr, #4
     srsdb   sp!, #0x13          /* LR_irq + SPSR_irq -> SVC stack of the thread */
-    cpsid   if, #0x13          /* switch to SVC mode */
-    push    {r0-r12, lr}       /* full thread context */
-    mov     r0, sp             /* hand the context pointer to the scheduler */
-    ldr     sp, =irq_stack_top
+    cpsid   if, #0x13           /* switch to SVC mode */
+    push    {r0-r12, lr}        /* full thread context */
+    mov     r0, sp              /* hand the context pointer to the dispatcher */
+    ldr     sp, =exception_stack_top
     bl      irq_dispatch
-    mov     sp, r0             /* switch to the next thread context */
+    mov     sp, r0              /* switch to the next thread context */
     pop     {r0-r12, lr}
-    rfeia   sp!                /* restore PC and CPSR */
+    rfeia   sp!                 /* restore PC and CPSR */
+
+/*
+ * Software interrupt (calls): same frame as the IRQ entry. LR_svc is
+ * already the return address, so there is no -4 adjustment.
+ */
+software_vector:
+    srsdb   sp!, #0x13
+    cpsid   if, #0x13
+    push    {r0-r12, lr}
+    mov     r0, sp
+    ldr     sp, =exception_stack_top
+    bl      svc_dispatch
+    mov     sp, r0
+    pop     {r0-r12, lr}
+    rfeia   sp!
+
+/*
+ * Abort handlers: the registers of the faulting context are saved and
+ * printed by abort_debug(), the system then ends in the bluescreen.
+ */
+prefetch_vector:
+    cpsid   if, #0x13
+    ldr     sp, =exception_stack_top
+    push    {r0-r12, lr}
+    mov     r1, #4              /* Bluescreen::PREFETCH_ABORT */
+    mov     r0, sp
+    bl      abort_debug
+    b       _halt
+
+data_vector:
+    cpsid   if, #0x13
+    ldr     sp, =exception_stack_top
+    push    {r0-r12, lr}
+    mov     r1, #5              /* Bluescreen::DATA_ABORT */
+    mov     r0, sp
+    bl      abort_debug
+    b       _halt
 
 .section ".bss"
 .align 3
@@ -90,6 +136,6 @@ boot_stack_bottom:
 boot_stack_top:
 
 .align 3
-irq_stack_bottom:
+exception_stack_bottom:
     .space 8192
-irq_stack_top:
+exception_stack_top:

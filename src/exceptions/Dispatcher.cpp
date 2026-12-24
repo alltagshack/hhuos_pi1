@@ -1,0 +1,113 @@
+#include "Dispatcher.hpp"
+
+#include "OS.hpp"
+#include "Bluescreen.hpp"
+#include "Calls.hpp"
+#include "LIC.hpp"
+#include "ServiceRoutine.hpp"
+
+bool Dispatcher::isDispatching = false;
+
+/*
+ * Called from the IRQ entry in startup.S. The context frame of the
+ * interrupted thread is handed over through OS::context, so a service
+ * routine can trigger a context switch by letting the scheduler update
+ * OS::context.
+ */
+extern "C" uint32_t* irq_dispatch(uint32_t* sp)
+{
+    OS::context = sp;
+    Dispatcher::isDispatching = true;
+    Dispatcher::dispatch();
+    Dispatcher::isDispatching = false;
+    return OS::context;
+}
+
+/*
+ * Called from the SVC entry in startup.S (software interrupt / calls).
+ */
+extern "C" uint32_t* svc_dispatch(uint32_t* sp)
+{
+    OS::context = sp;
+    Dispatcher::isDispatching = true;
+
+    const bool success = Calls::report();
+    if (success == false) {
+        bluescreen(Dispatcher::TYPES::DEBUG, LIC::CONFIG::SPURIOUS);
+    }
+
+    Dispatcher::isDispatching = false;
+    return OS::context;
+}
+
+/* bss: initial pointers in the array are all 0 */
+Dispatcher::Routine Dispatcher::map[Dispatcher::CONFIG::SERVICES];
+
+void Dispatcher::init()
+{
+    for (unsigned int n = 0; n < Dispatcher::CONFIG::SERVICES; ++n) {
+        Dispatcher::map[n].isSet = false;
+    }
+}
+
+int Dispatcher::assign(uint32_t spi, ServiceRoutine* sr)
+{
+    for (unsigned int n = 0; n < Dispatcher::CONFIG::SERVICES; ++n) {
+        if (Dispatcher::map[n].isSet == false) {
+            Dispatcher::map[n].isSet = true;
+            Dispatcher::map[n].spi = spi;
+            Dispatcher::map[n].sr = sr;
+            LIC::allow(spi);
+            return static_cast<int>(n);
+        }
+    }
+    /* todo: handle fail!! */
+    return 6666;
+}
+
+void Dispatcher::unassign(int id)
+{
+    const uint32_t spi = Dispatcher::map[id].spi;
+    Dispatcher::map[id].isSet = false;
+
+    for (unsigned int n = 0; n < Dispatcher::CONFIG::SERVICES; ++n) {
+        if (Dispatcher::map[n].isSet == true
+            && Dispatcher::map[n].spi == spi) {
+            /* an other service routine exists for this spi */
+            return;
+        }
+    }
+    /* no other service routine exists */
+    LIC::forbid(spi);
+}
+
+bool Dispatcher::report(uint32_t spi)
+{
+    if (spi >= LIC::CONFIG::IRQS) {
+        return false;
+    }
+
+    bool result = false;
+    for (unsigned int n = 0; n < Dispatcher::CONFIG::SERVICES; ++n) {
+        if (Dispatcher::map[n].isSet == true
+            && Dispatcher::map[n].spi == spi) {
+            Routine routine = Dispatcher::map[n];
+            routine.sr->trigger();
+            result = true;
+        }
+    }
+    return result;
+}
+
+void Dispatcher::dispatch()
+{
+    uint32_t spi = LIC::pending();
+    while (spi != LIC::CONFIG::SPURIOUS) {
+        const bool success = Dispatcher::report(spi);
+        if (success == false) {
+            bluescreen(Dispatcher::TYPES::IRQ, spi);
+        }
+        LIC::clear(spi);
+        spi = LIC::pending();
+    }
+}

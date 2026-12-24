@@ -21,11 +21,12 @@ Status: done (UART, system timer, LIC; GPIO is part of the UART setup).
 
 - IRQ entry saves LR_irq/SPSR_irq on the interrupted thread's SVC stack
   (SRSDB), switches to SVC mode and pushes r0-r12 plus LR_svc.
-- C dispatch runs on a separate IRQ stack.
-- The scheduler stores one stack pointer per thread control block and
-  returns the next thread's pointer to the IRQ epilogue (RFEIA).
-- Round-robin tick driven by system timer compare channel 3.
-- Slot 0 is the boot/idle context.
+- C dispatch runs on a separate exception stack.
+- The scheduler stores one stack pointer per thread control block;
+  `OS::context` points to the frame of the currently dispatched thread
+  and the IRQ epilogue (RFEIA) restores it.
+- Round-robin tick driven by system timer compare channel 3 (10 ms).
+- The boot context (idle loop) is the first context.
 
 Status: done, verified in QEMU raspi1ap (two demo threads alternate).
 
@@ -41,6 +42,34 @@ Status: done. `Thread`, `Scheduler`, `Queue`, `MM`, `MMLinkedList`,
 output goes to the framebuffer (640x480, Acorn 8x8 font). The VESA
 cursor is protected by a critical section because it holds pixel
 coordinates while a line is drawn.
+
+## M2b - Exception framework and dd-OS apps
+
+- `exceptions/`: `ServiceRoutine`, `Dispatcher` (IRQ map over the LIC),
+  `Calls` (software interrupt via `svc`), `LIC`, `Bluescreen`,
+  `RisingEdge`, `PsDumpCall`, `SysinfoCall`.
+- `threads/`: `YieldCall`, `PauseCall`, `OYieldCall`.
+- Devices: `PIT` as a service routine (10 ms tick, `stampToTime`),
+  `Serial`/`UART0` as keyboard replacement, `Gpio` with the BCM2835
+  pull up/down sequence, `Clocks`, `Temperature`, `Revision`, `Power`.
+- Apps: `Shell`, `Interact` (serial part only, no PS/2), `ClockApp`,
+  the graphic apps (`Ant`, `Worm`, `Turmite`, `VClock`, `GlowFont`) and
+  the test apps (`CoCount`, `SemCount`, `BufferedFactory`,
+  `RotEncoder`). `LOGO` and `AudioControlApp` are not migrated.
+- `main()` follows the structure of the Pi4 project: serial, dispatcher
+  and call init, LIC init, scheduler init, memory manager, service
+  routine plugins, thread creation, welcome message, `Scheduler::run()`.
+- No C library: `-ffreestanding` stays, `std::function` is replaced by
+  function pointers (capture-less lambdas only).
+
+Status: done, verified in QEMU raspi1ap (`rev`, `temp`, `mem`, `ps`,
+`double`, clock app, cursor and echo on screen).
+
+Known details:
+
+- `Shell::_count` is `volatile` because Interact writes it while the
+  shell polls it (dd-OS compiles with `-O0`, which hides this).
+- `Semaphore` members are `volatile` for the same reason.
 
 ## M3 - C64 core
 
