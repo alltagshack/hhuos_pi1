@@ -49,6 +49,21 @@ extern "C" uint32_t* svc_dispatch(uint32_t* sp)
 extern "C" uint32_t* abort_dispatch(uint32_t* sp, unsigned long type,
     uint32_t fault, uint32_t status)
 {
+    /*
+     * The "fault" command switches SCTLR.A (alignment check) on to get a
+     * data abort without an MMU. GCC generates double word accesses
+     * (LDRD, e.g. for the 16 byte Font copy) that are only word aligned,
+     * so with A set every one of them faults too and the system loops in
+     * the bluescreen. The check is therefore switched off again right
+     * here, before anything else runs.
+     */
+    if (type == Bluescreen::PREFETCH_ABORT || type == Bluescreen::DATA_ABORT) {
+        uint32_t sctlr;
+        __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
+        sctlr &= ~0x2u;
+        __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(sctlr));
+    }
+
     OS::context = sp;
     Dispatcher::isDispatching = true;
 
