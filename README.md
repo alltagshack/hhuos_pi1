@@ -55,10 +55,32 @@ src/
     MMLinkedList.hpp/.cpp  chunk-based heap with join on free
   libs/
     Queue.hpp            FIFO queue used by the scheduler
+    CharTool             number/string conversion helpers
+    Font, fonts/         font abstraction and the Acorn 8x8 font
+    Graphics.hpp/.cpp    framebuffer primitives (pixel, line, rect, ...)
+    Sprite.hpp, Byte.hpp small helper types
   devices/
     CPU.hpp              interrupt control and wait/idle
+    Peripherals.hpp      BCM2835 base addresses and MMIO helpers
+    GpuMbox.hpp/.cpp     VideoCore mailbox
+    VESA.hpp/.cpp        text console on the framebuffer (cursor, colors)
     Uart.hpp/.cpp        PL011 UART on GPIO14/15
 ```
+
+## Video output
+
+The kernel asks the VideoCore for a 640x480x32 framebuffer (mailbox
+channel 8, tag `GETFB`) and renders text with the Acorn 8x8 font through
+the `VESA` singleton:
+
+```cpp
+VESA::me().setpos(1, 1, 1);
+VESA::me().print("hello\n");
+```
+
+Cursor changes and one line are protected by a critical section: the
+cursor members hold pixel coordinates while a string is drawn, so a
+thread switch in the middle would otherwise corrupt the position.
 
 ## Build
 
@@ -106,9 +128,10 @@ host with the cross toolchain.
 - M0: Pi1 hardware base ported to C++ (UART, system timer, LIC).
 - M1: preemptive round-robin scheduler with full context save/restore
   on the thread stack; verified in QEMU raspi1ap.
-- M2 (in progress): `Thread`, `Scheduler`, `Queue`, `MM` and
-  `MMLinkedList` ported from the Pi4 project.
-- Next: framebuffer graphics, RAM disk, C64 core.
+- M2: `Thread`, `Scheduler`, `Queue`, `MM`, `MMLinkedList` ported from
+  the Pi4 project, plus `GpuMbox`, `Graphics`, `Font`, `CharTool` and
+  the `VESA` text console with framebuffer output.
+- Next: RAM disk, C64 core.
 
 See `docs/PLAN.md` for the milestone plan.
 

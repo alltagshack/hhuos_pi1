@@ -35,9 +35,12 @@ Status: done, verified in QEMU raspi1ap (two demo threads alternate).
 - Reuse the dd-OS thread, heap and library APIs on 32-bit ARMv6.
 - Check pointer-size assumptions.
 
-Status: in progress. `Thread`, `Scheduler`, `Queue`, `MM` and
-`MMLinkedList` are ported; `OS::mm` and the global `new`/`delete` use the
-memory manager.
+Status: done. `Thread`, `Scheduler`, `Queue`, `MM`, `MMLinkedList`,
+`GpuMbox`, `Graphics`, `Font`, `CharTool` and `VESA` are ported;
+`OS::mm` and the global `new`/`delete` use the memory manager. Text
+output goes to the framebuffer (640x480, Acorn 8x8 font). The VESA
+cursor is protected by a critical section because it holds pixel
+coordinates while a line is drawn.
 
 ## M3 - C64 core
 
@@ -49,8 +52,9 @@ memory manager.
 
 ## M4 - Input and output
 
-- Video: render the C64 screen into the Pi framebuffer (text mode first,
-  then bitmap and sprites).
+- Video: render the C64 screen into the Pi framebuffer. The kernel text
+  console (`VESA`) is done; the C64 screen (text mode first, then
+  bitmap and sprites) still needs to be rendered.
 - UART: keyboard input (PETSCII to matrix) and monitor commands.
 - PRG loading from the RAM disk (`load <file.prg>`).
 - Optional: SD card/FAT driver to replace the embedded RAM disk.
