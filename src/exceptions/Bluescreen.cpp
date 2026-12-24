@@ -46,6 +46,15 @@ void hex(unsigned long long value)
     OS::serial->write(buf);
 }
 
+/// Undo the alignment check that the "fault" command switched on.
+void restoreAlignmentCheck()
+{
+    uint32_t sctlr;
+    __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
+    sctlr &= ~0x2u;
+    __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(sctlr));
+}
+
 /// Print one memory cell with the address; matching values get a color.
 void dumpCell(uint32_t address, uint32_t sp, uint32_t pc, uint32_t lr,
     uint32_t fault)
@@ -294,11 +303,16 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         || type == Bluescreen::DATA_ABORT) {
                         /* LR points behind the faulting instruction */
                         OS::context[14] -= 4;
+                        restoreAlignmentCheck();
                     }
                     VESA::me().offset(-1 * VESA::me()._yres, false);
                     return true;
                 } else if (ch == 'q') {
                     OS::serial->write("quit to syndrom address\n");
+                    if (type == Bluescreen::PREFETCH_ABORT
+                        || type == Bluescreen::DATA_ABORT) {
+                        restoreAlignmentCheck();
+                    }
                     VESA::me().offset(-1 * VESA::me()._yres, false);
                     return true;
                 } else if (ch == 'r') {

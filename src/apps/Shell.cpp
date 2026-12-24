@@ -263,10 +263,27 @@ bool Shell::tryExecute () {
         breakpoint(42); // Calls.hpp
         
     } else if (CharTool::equal(_line, "fault")) {
-        // generate a Data Abort with a bad address access -> bluescreen
-        unsigned int r;
-        r=*((volatile unsigned int*)0xFFFFF0DE);
+        /*
+         * Generate a data abort.
+         *
+         * On the Pi1 there is no MMU, so a read from an unmapped address
+         * would go out on the bus (and can hang it). Instead the alignment
+         * check is enabled and an unaligned address is read: this always
+         * raises a data abort, with or without an MMU.
+         */
+        unsigned int sctlr;
+        __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
+        sctlr |= 0x2; // SCTLR.A: alignment fault on unaligned accesses
+        __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(sctlr));
+        __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
+        __asm__ volatile("nop\n\tnop\n\tnop");
+
+        volatile unsigned int r =
+            *reinterpret_cast<volatile unsigned int*>(0x80000002);
         r++;
+
+        // only reachable if the alignment check did not fire
+        VESA::me().print("fault: no abort happened\n");
         
     } else if (CharTool::equal(_line, "halt")) {
         CPU::me().halt();
