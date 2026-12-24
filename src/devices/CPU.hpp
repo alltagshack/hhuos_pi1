@@ -35,10 +35,17 @@ public:
         __asm__ volatile("cpsie i\n\twfi" ::: "memory");
     }
 
-    /// Wait with interrupts masked.
+    /**
+     * Halt the core until reset or power off: mask the interrupts and
+     * wait forever (like _CPU_halt in the Pi4 project). Without the
+     * mask a plain wfi would return on the next timer tick.
+     */
     void halt()
     {
-        __asm__ volatile("wfi" ::: "memory");
+        __asm__ volatile("cpsid i" ::: "memory");
+        for (;;) {
+            __asm__ volatile("wfi" ::: "memory");
+        }
     }
 
 private:

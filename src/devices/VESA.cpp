@@ -1,9 +1,37 @@
 #include "VESA.hpp"
 
+#include "OS.hpp"
 #include "kernel/Critical.hpp"
 #include "libs/CharTool.hpp"
-#include "GpuMbox.hpp"
-#include "Peripherals.hpp"
+#include "devices/GpuMbox.hpp"
+#include "devices/Peripherals.hpp"
+#include "devices/Serial.hpp"
+
+namespace {
+
+/*
+ * Diagnostics on the serial port: the framebuffer parameters and the
+ * mailbox answers tell us on the real hardware whether the double
+ * height screen and the display offset were accepted.
+ */
+void serialState(const char* text)
+{
+    if (OS::serial != nullptr) {
+        OS::serial->write(text);
+    }
+}
+
+void serialNum(uint32_t value)
+{
+    if (OS::serial != nullptr) {
+        char buf[16];
+        int pos = CharTool::bit64ToStr(value, buf, 10, true);
+        buf[pos] = '\0';
+        OS::serial->write(buf);
+    }
+}
+
+} // namespace
 
 const int VESA::_col[16] = {
     RGB::black, RGB::blue, RGB::green, RGB::cyan,
@@ -75,11 +103,13 @@ void VESA::init(int width, int height, int colres)
         && --timeout != 0) {
     }
     if (timeout == 0) {
+        serialState("fb: mailbox write timeout\n");
         return;
     }
 
     Peripherals::write32(GpuMbox::ADDR::WRITE, reqBuffer);
 
+    bool answered = false;
     while (timeout-- != 0) {
         if ((Peripherals::read32(GpuMbox::ADDR::STATUS) & GpuMbox::FLAG::EMPTY)
             != 0) {
@@ -88,18 +118,38 @@ void VESA::init(int width, int height, int colres)
 
         /* Is it a reply to our message? */
         if (reqBuffer == Peripherals::read32(GpuMbox::ADDR::READ)) {
-            /* Is it successful? */
-            if (GpuMbox::_callBuffer[1] == GpuMbox::FLAG::RESPONSE) {
-                GpuMbox::_callBuffer[28] &= 0x3FFFFFFF;
-                _xres = GpuMbox::_callBuffer[5];
-                _yres = GpuMbox::_callBuffer[6];
-                _bpp = GpuMbox::_callBuffer[20];
-                _lfb = reinterpret_cast<unsigned char*>(
-                    static_cast<uint32_t>(GpuMbox::_callBuffer[28]));
-            }
+            answered = GpuMbox::_callBuffer[1] == GpuMbox::FLAG::RESPONSE;
             break;
         }
     }
+
+    if (answered) {
+        GpuMbox::_callBuffer[28] &= 0x3FFFFFFF;
+        _xres = GpuMbox::_callBuffer[5];
+        _yres = GpuMbox::_callBuffer[6];
+        _bpp = GpuMbox::_callBuffer[20];
+        _lfb = reinterpret_cast<unsigned char*>(
+            static_cast<uint32_t>(GpuMbox::_callBuffer[28]));
+    }
+
+    /*
+     * Report the framebuffer state on the serial port: the response of
+     * the virtual size tells whether the double height screen (needed
+     * for the bluescreen) was accepted by the firmware.
+     */
+    serialState(answered ? "fb: " : "fb: NO RESPONSE, using defaults: ");
+    serialNum(_xres);
+    serialState("x");
+    serialNum(_yres);
+    serialState(" depth=");
+    serialNum(_bpp);
+    serialState(" lfb=");
+    serialNum(reinterpret_cast<uint32_t>(_lfb));
+    serialState(" virtual=");
+    serialNum(GpuMbox::_callBuffer[10]);
+    serialState("x");
+    serialNum(GpuMbox::_callBuffer[11]);
+    serialState(answered ? "\n" : " (defaults are800x600, no framebuffer)\n");
 }
 
 void VESA::offset(int y, bool add)
@@ -127,7 +177,22 @@ void VESA::offset(int y, bool add)
     GpuMbox::_callBuffer[5] = 0; // x offset
     GpuMbox::_callBuffer[6] = _yoffset; // y offset
     GpuMbox::_callBuffer[7] = GpuMbox::TAG::LAST;
-    GpuMbox::call(GpuMbox::CHANNEL::PROP);
+    const bool ok = GpuMbox::call(GpuMbox::CHANNEL::PROP);
+
+    serialState("voffset: asked=");
+    serialNum(_yoffset);
+    serialState(" answered=");
+    serialNum(GpuMbox::_callBuffer[6]);
+    serialState(ok ? " ok\n" : " FAILED\n");
+
+    if (!ok) {
+        /*
+         * The display did not switch: draw on the current screen so the
+         * bluescreen is at least visible.
+         */
+        _yoffset = 0;
+        clear();
+    }
 }
 
 void VESA::setColor(int r, int g, int b, bool isBackground)

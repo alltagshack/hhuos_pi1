@@ -127,7 +127,8 @@ bool Shell::tryExecute () {
             "halt,reset,off = change system state\n"
             "rev            print board revision number\n"
             "rate           print ARM clockrate in MHz\n"
-            "temp           print CPU temperature\n\n"
+            "temp           print CPU temperature\n"
+            "ticks          measure the scheduler tick rate (1 second)\n\n"
         );
     } else if (CharTool::startsWith(_line, "ramdisk ")) {
         OS::ramdiskAddr = CharTool::strToInt(&(_line[8]));
@@ -297,6 +298,38 @@ bool Shell::tryExecute () {
             .print(" ")
             .print((char)248)
             .print("C\n");
+
+    } else if (CharTool::equal(_line, "ticks")) {
+        // measure the scheduler tick rate over one second of wall time
+        // (uses the free running 1 MHz system timer, not the ticks)
+        unsigned long systimeStart = OS::systime;
+        unsigned int counterStart = PIT::me()->counter();
+        while (PIT::me()->counter() - counterStart < 1000000) {
+        }
+        const unsigned long delta = OS::systime - systimeStart;
+
+        char buf[20];
+        int pos = CharTool::bit64ToStr(delta, buf, 10, true);
+        buf[pos] = '\0';
+        OS::serial->write("ticks per second=");
+        OS::serial->write(buf);
+        pos = CharTool::bit64ToStr(PIT::me()->comparator(), buf, 16, true);
+        buf[pos] = '\0';
+        OS::serial->write(" comparator=0x");
+        OS::serial->write(buf);
+        pos = CharTool::bit64ToStr(PIT::me()->counter(), buf, 16, true);
+        buf[pos] = '\0';
+        OS::serial->write(" counter=0x");
+        OS::serial->write(buf);
+        OS::serial->write("\n");
+
+        VESA::me().print("systime delta: ");
+        VESA::me().print(delta, 10);
+        VESA::me().print(" ticks per second\ncomparator:   ");
+        VESA::me().print((long)PIT::me()->comparator(), 16, true);
+        VESA::me().print(" counter: ");
+        VESA::me().print((long)PIT::me()->counter(), 16, true);
+        VESA::me().print("\n");
     
     } else {
         result = false;
