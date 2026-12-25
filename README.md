@@ -14,6 +14,8 @@ The project combines three code bases:
   the C64 memory map. The Arduino version is limited by its tiny RAM;
   this project uses a flat 64 KiB C64 address space instead.
 
+![works on real Pi1 and qemu](Screenshot.jpg)
+
 ## Related projects
 
 | Project | Source | Role |
@@ -160,11 +162,28 @@ For a quick test without hardware, the kernel also runs on the QEMU
 Raspberry Pi 1 machine:
 
 ```
-make run-qemu
+make qemu
 ```
 
 QEMU is only used to *run* the kernel; compilation always happens on the
 host with the cross toolchain.
+
+- A **window** shows the framebuffer: the text colors of the shell and
+  of `mem`, the graphic apps (`graph`, `ant`, `worm`, ...) and the clock.
+  These are drawn with `drawString()` and are *not* mirrored, so they
+  only exist in that window.
+- The **serial console** lands on the terminal and carries a mirror of
+  every line printed with `VESA::print()`, so `help`, `ps`, `mem`,
+  `coco`, ... can be used directly there. Leave the session with Ctrl-C.
+
+For a headless run (over ssh, in a script) drop the window:
+
+```
+make qemu QEMUDISPLAY=none
+```
+
+`QEMU`, `QEMUDISPLAY` and `QEMUFLAGS` can all be overridden on the
+command line.
 
 ## Bluescreen
 

@@ -24,7 +24,19 @@ DEP       := $(OBJ:.o=.d)
 
 TARGET    := sdcard/kernel.img
 
-.PHONY: all clean run-qemu
+# QEMU is only used to run the kernel, never to build it.
+#
+# The window shows the framebuffer: text colors, the graphic apps and
+# the clock, which are drawn with drawString() and therefore never reach
+# the serial port. The serial console stays on the terminal because the
+# kernel mirrors every screen line to it.
+#
+# Headless (e.g. over ssh):   make qemu QEMUDISPLAY=none
+QEMU       ?= qemu-system-arm
+QEMUDISPLAY ?= gtk
+QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio
+
+.PHONY: all clean qemu
 
 all: $(TARGET)
 
@@ -40,8 +52,13 @@ kernel.elf: $(OBJ)
 %.S.o: %.S
 	$(CXX) $(ASFLAGS) -c $< -o $@
 
-run-qemu: kernel.elf
-	qemu-system-arm -M raspi1ap -m 512 -kernel kernel.elf -serial stdio -display none
+# Boot the freshly built kernel in QEMU. A window shows the framebuffer
+# (text colors, graphic apps, clock), the serial console is attached to
+# stdio and carries a mirror of every screen line, so the shell (help,
+# ps, mem, coco, ...) can be used directly in this terminal.
+# Leave the session with Ctrl-C.
+qemu: kernel.elf
+	$(QEMU) $(QEMUFLAGS) -kernel $<
 
 clean:
 	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET)

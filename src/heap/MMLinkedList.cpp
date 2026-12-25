@@ -1,6 +1,9 @@
 #include "heap/MMLinkedList.hpp"
 
+#include "devices/Serial.hpp"
 #include "devices/VESA.hpp"
+#include "libs/CharTool.hpp"
+#include "OS.hpp"
 
 /* Provided by the linker script. */
 extern "C" uint8_t __heap_start[];
@@ -210,55 +213,144 @@ uint32_t MMLinkedList::unused()
     return _total - _used;
 }
 
+/*
+ * The structure of the linked list is serial only, like in the Pi4
+ * project: the screen shows the colored line of dump() below.
+ */
 void MMLinkedList::dump(Chunk* node)
 {
-    VESA::me().print("  id ");
-    VESA::me().print(node->_id, 10);
-    VESA::me().print(" size ");
-    VESA::me().print(node->_size, 10);
-    VESA::me().print(" +");
-    VESA::me().print(node->_dif, 10);
-    VESA::me().print(" type ");
+    if (OS::serial == nullptr) {
+        return;
+    }
+
+    char str[20] = "                   ";
+    int pos;
+
+    if (node->_prev == CNULL) {
+        OS::serial->write("CNULL     ");
+    } else {
+        pos = CharTool::bit64ToStr(
+            static_cast<unsigned long long>(
+                reinterpret_cast<uintptr_t>(node->_prev)),
+            str);
+        str[pos] = '\0';
+        OS::serial->write(str);
+    }
+    OS::serial->write(" <- ");
+
+    pos = CharTool::bit64ToStr(
+        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(node)),
+        str);
+    str[pos] = '\0';
+    OS::serial->write(str);
+    OS::serial->write(" -> ");
+
+    if (node->_next == CNULL) {
+        OS::serial->write("CNULL");
+    } else {
+        pos = CharTool::bit64ToStr(
+            static_cast<unsigned long long>(
+                reinterpret_cast<uintptr_t>(node->_next)),
+            str);
+        str[pos] = '\0';
+        OS::serial->write(str);
+    }
+
+    pos = CharTool::intToStr(node->_id, str);
+    str[pos] = '\0';
+    OS::serial->write("\n id ");
+    OS::serial->write(str);
+    OS::serial->write(": ");
+
+    pos = CharTool::intToStr(node->_size, str);
+    str[pos] = '\0';
+    OS::serial->write(str);
+    OS::serial->write(" + ");
+
+    pos = CharTool::intToStr(node->_dif, str);
+    str[pos] = '\0';
+    OS::serial->write(str);
+    OS::serial->write(" bytes ");
 
     switch (node->_type) {
     case ChType::Used:
-        VESA::me().print("used");
+        OS::serial->write("used.\n");
         break;
     case ChType::Recyc:
-        VESA::me().print("recyc");
+        OS::serial->write("recyc.\n");
         break;
     case ChType::Reused:
-        VESA::me().print("reused");
+        OS::serial->write("reused.\n");
         break;
     case ChType::Rest:
-        VESA::me().print("rest");
+        OS::serial->write("rest.\n");
         break;
     case ChType::Joined:
-        VESA::me().print("joined");
+        OS::serial->write("joined.\n");
         break;
     default:
-        VESA::me().print("free");
+        OS::serial->write("free.\n");
         break;
     }
-
-    VESA::me().print(" ptr ");
-    VESA::me().print(
-        static_cast<uint32_t>(reinterpret_cast<uint32_t>(node) + sizeof(Chunk)),
-        16);
-    VESA::me().print("\n");
 }
 
 void MMLinkedList::dump()
 {
-    VESA::me().print("heap total: ");
-    VESA::me().print(_total, 10);
-    VESA::me().print(" used: ");
-    VESA::me().print(static_cast<uint32_t>(_used), 10);
-    VESA::me().print(" requested: ");
-    VESA::me().print(_requested, 10);
-    VESA::me().print("\n");
+    VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::black);
+
+    VESA::me()
+        .print("total:     ").print(_total, 10).print("\n")
+        .print("used:      ").print(_used, 10).print("\n")
+        .print("requested: ").print(_requested, 10).print("\n");
 
     for (Chunk* node = _head; node != CNULL; node = node->_next) {
+        /* structure on the serial port */
         dump(node);
+
+        /* colored line on the screen (mirrored to the serial port) */
+        switch (node->_type) {
+        case ChType::Used:
+            /* primary red (=used) */
+            VESA::me().setColor(VESA::RGB::white, RGB_24(180, 0, 0));
+            VESA::me().print("used\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        case ChType::Recyc:
+            VESA::me().setColor(VESA::RGB::white, RGB_24(250, 0, 0));
+            VESA::me().print("recyc\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        case ChType::Reused:
+            VESA::me().setColor(VESA::RGB::white, RGB_24(250, 131, 0));
+            VESA::me().print("reused\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        case ChType::Rest:
+            /* primary green (=free) */
+            VESA::me().setColor(VESA::RGB::white, RGB_24(80, 120, 80));
+            VESA::me().print("rest\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        case ChType::Joined:
+            VESA::me().setColor(VESA::RGB::white, RGB_24(0, 170, 150));
+            VESA::me().print("joined\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        default:
+            VESA::me().setColor(VESA::RGB::white, RGB_24(0, 180, 0));
+            VESA::me().print("free\t").print(node->_id, 10).print("\tsize: ");
+            break;
+        }
+
+        if (node->_size > 1048576) {
+            VESA::me().print(node->_size / 1048576, 10).print("M");
+        } else if (node->_size > 1024) {
+            VESA::me().print(node->_size / 1024, 10).print("k");
+        } else {
+            VESA::me().print(node->_size, 10);
+        }
+
+        VESA::me().print(" +").print(node->_dif, 10).print("\t ptr: ")
+            .print(static_cast<unsigned long long>(
+                       reinterpret_cast<uintptr_t>(node) + sizeof(Chunk)),
+                16)
+            .print("\n");
     }
+
+    VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::black);
 }
