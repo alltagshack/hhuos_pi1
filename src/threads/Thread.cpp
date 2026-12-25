@@ -28,10 +28,20 @@ void Thread::start()
     _time = OS::systime;
     main();
 
-    if (_mode == Thread::MODE::cooperate) {
-        /* A finished cooperative thread wakes the scheduler up. */
-        Scheduler::_mode = Scheduler::MODE::RUNNING;
-    }
+    /*
+     * PAUSE means "the thread that is running right now is inside an
+     * atomic section". main() is over, so this thread is not running
+     * an atomic section any more and the next tick has to be able to
+     * switch again.
+     *
+     * The old check for MODE::cooperate missed a cooperative thread
+     * that finished inside its first slice: it is still co_young
+     * (cooperate is only set when it is switched away the first time),
+     * so Scheduler::_mode stayed PAUSE, the next tick turned it into
+     * PREEMPT_BUT_PAUSE and switchover() returned without switching
+     * for good - the whole system froze.
+     */
+    Scheduler::_mode = Scheduler::MODE::RUNNING;
 
     /* Thread suicide. */
     Scheduler::kill(this);

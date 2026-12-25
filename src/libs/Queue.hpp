@@ -84,6 +84,24 @@ public:
         return _last->_value;
     }
 
+    /**
+     * Value at the given position without changing the order.
+     * index 0 is the first element, nullptr if it is out of range.
+     *
+     * The scheduler searches with this instead of warp(): a search
+     * that warps rotates the round robin order, and a join loop that
+     * calls exists() on every turn pushes its own threads behind the
+     * point where switchover() would pick them - they never run again.
+     */
+    T* at(unsigned long index) const
+    {
+        const Node* node = _first;
+        for (unsigned long i = 0; i < index && node != nullptr; ++i) {
+            node = node->_next;
+        }
+        return node == nullptr ? nullptr : node->_value;
+    }
+
     unsigned long& size()
     {
         return _size;

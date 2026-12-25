@@ -2,6 +2,7 @@
 
 #include "OS.hpp"
 #include "devices/CPU.hpp"
+#include "kernel/Critical.hpp"
 #include "threads/OYieldCall.hpp"
 #include "threads/PauseCall.hpp"
 #include "threads/Thread.hpp"
@@ -82,41 +83,48 @@ void Scheduler::kill(Thread* thread)
 
 void Scheduler::kill(unsigned long tid)
 {
-    CPU::me().disable_int();
+    CriticalSection critical;
 
-    Thread* it = chain.warp();
     for (unsigned long i = 0; i < chain.size(); ++i) {
-        if (it->_id == tid) {
+        Thread* it = chain.at(i);
+        if (it != nullptr && it->_id == tid) {
             it->_mode = Thread::MODE::killed;
-            CPU::me().enable_int();
             return;
         }
-        it = chain.warp();
     }
-
-    CPU::me().enable_int();
 }
 
 bool Scheduler::exists(Thread* thread)
 {
     snooze();
 
-    Thread* it = chain.warp();
+    /*
+     * The search must not touch the round robin order. The join loops
+     * of the apps call exists() on every turn, and a warp() based
+     * search rotates their own Foo threads behind the point where
+     * switchover() would pick them - they then never get the CPU
+     * again and the app never finishes.
+     */
+    CriticalSection critical;
+
     for (unsigned long i = 0; i < chain.size(); ++i) {
-        if (it->_id == thread->_id) {
+        Thread* it = chain.at(i);
+        if (it != nullptr && it->_id == thread->_id) {
             return true;
         }
-        it = chain.warp();
     }
     return false;
 }
 
 void Scheduler::dump()
 {
-    Thread* it = chain.warp();
+    CriticalSection critical;
+
     for (unsigned long i = 0; i < chain.size(); ++i) {
-        it->dump();
-        it = chain.warp();
+        Thread* it = chain.at(i);
+        if (it != nullptr) {
+            it->dump();
+        }
     }
 }
 
