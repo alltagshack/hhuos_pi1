@@ -1,17 +1,18 @@
-# Pi1 hhuOS
+# Pi1 hhuOS C64
 
-Bare-metal OS on a Raspberry Pi 1 with multi-threading, heap, stack and graphics
+Bare-metal Commodore 64 emulation on a Raspberry Pi 1
 (BCM2835 / ARM1176JZF-S, ARMv6, no MMU).
 
-The project combines two code bases:
+The project combines three code bases:
 
 - **dd-OS** (Raspberry Pi 4, AArch64): the C++ OS API, threading model,
   scheduler ideas, heap, graphics stack and the application threads.
 - **pi4-irq-SystemTimer (Pi1 branch)**: the BCM2835 hardware base
   (system timer, legacy interrupt controller, PL011 UART, mailbox
   framebuffer) and the IRQ entry code.
-- Apps: shell, help, ps, kill, mem, font size, vesa modi, some graphic apps.
-- Bluescreen feature with controle aund quit keys!
+- **Arduino-C64-Emulator**: a reference for the 6502/6510 emulation and
+  the C64 memory map. The Arduino version is limited by its tiny RAM;
+  this project uses a flat 64 KiB C64 address space instead.
 
 ## Related projects
 
@@ -19,14 +20,18 @@ The project combines two code bases:
 | --- | --- | --- |
 | dd-OS (Master's thesis, Pi4) | <https://gitlab.com/alltagshack/dd-OS/-/tree/ARMv8/src?ref_type=heads> | OS API, `Thread`/`Scheduler` design, `MM` heap, apps |
 | pi4-irq-SystemTimer (Pi1 branch) | <https://github.com/alltagshack/pi4-irq-SystemTimer/tree/someGraphics_pi1> | BCM2835 base, IRQ entry, UART, framebuffer |
+| Arduino-C64-Emulator | <https://github.com/michalin/Arduino-C64-Emulator> | 6502/6510 and C64 memory map reference |
 
 ## Goals
 
 - Bring the Pi1 IRQ base to C++ with a real preemptive scheduler.
 - Save and restore the complete thread context on IRQ entry, using the
   thread's own stack (stack-pointer based context switch).
+- Emulate a C64 as a normal thread in the same address space.
 - Video output to the Pi framebuffer (HDMI/composite); serial console
   for keyboard input and the monitor.
+- RAM disk with KERNAL/BASIC/chargen ROMs and PRG files.
+- No disk drive (d64) emulation. Sound is a possible future step.
 
 ## Layout
 
@@ -206,75 +211,9 @@ call, break, fault  system call / bluescreen tests
 
 ## Status
 
-### M0 - Pi1 base in C++
+See `PLAN.md` for the milestone plan.
 
-Port the Pi1 system-timer project to C++ classes: UART, system timer,
-interrupt controller, GPIO and mailbox. Keep the behaviour identical to
-the original C implementation.
+## License
 
-Status: done (UART, system timer, LIC; GPIO is part of the UART setup).
-
-### M1 - Context switch and scheduler
-
-- IRQ entry saves LR_irq/SPSR_irq on the interrupted thread's SVC stack
-  (SRSDB), switches to SVC mode and pushes r0-r12 plus LR_svc.
-- C dispatch runs on a separate exception stack.
-- The scheduler stores one stack pointer per thread control block;
-  `OS::context` points to the frame of the currently dispatched thread
-  and the IRQ epilogue (RFEIA) restores it.
-- Round-robin tick driven by system timer compare channel 3 (10 ms).
-- The boot context (idle loop) is the first context.
-
-Status: done, verified in QEMU raspi1ap (two demo threads alternate).
-
-### M2 - OS API migration
-
-- Replace AArch64-specific parts (startup, exception model, GIC, MMU).
-- Reuse the OS thread, heap and library APIs on 32-bit ARMv6.
-- Check pointer-size assumptions.
-
-Status: done. `Thread`, `Scheduler`, `Queue`, `MM`, `MMLinkedList`,
-`GpuMbox`, `Graphics`, `Font`, `CharTool` and `VESA` are ported;
-`OS::mm` and the global `new`/`delete` use the memory manager. Text
-output goes to the framebuffer (640x480, Acorn 8x8 font). The VESA
-cursor is protected by a critical section because it holds pixel
-coordinates while a line is drawn.
-
-### M2b - Exception framework and OS apps
-
-- `exceptions/`: `ServiceRoutine`, `Dispatcher` (IRQ map over the LIC),
-  `Calls` (software interrupt via `svc`), `LIC`, `Bluescreen`,
-  `RisingEdge`, `PsDumpCall`, `SysinfoCall`.
-- `threads/`: `YieldCall`, `PauseCall`, `OYieldCall`.
-- Devices: `PIT` as a service routine (10 ms tick, `stampToTime`),
-  `Serial`/`UART0` as keyboard replacement, `Gpio` with the BCM2835
-  pull up/down sequence, `Clocks`, `Temperature`, `Revision`, `Power`.
-- Apps: `Shell`, `Interact` (serial part only, no PS/2), `ClockApp`,
-  the graphic apps (`Ant`, `Worm`, `Turmite`, `VClock`, `GlowFont`) and
-  the test apps (`CoCount`, `SemCount`, `BufferedFactory`,
-  `RotEncoder`). `LOGO` and `AudioControlApp` are not migrated.
-- `main()` follows the structure of the Pi4 project: serial, dispatcher
-  and call init, LIC init, scheduler init, memory manager, service
-  routine plugins, thread creation, welcome message, `Scheduler::run()`.
-- No C library: `-ffreestanding` stays, `std::function` is replaced by
-  function pointers (capture-less lambdas only).
-
-Status: done, verified in QEMU raspi1ap (`rev`, `temp`, `mem`, `ps`,
-`double`, clock app, cursor and echo on screen).
-
-Known details:
-
-- `Shell::_count` is `volatile` because Interact writes it while the
-  shell polls it (OS compiles with `-O0`, which hides this).
-- `Semaphore` members are `volatile` for the same reason.
-- `VESA::init` sets `SETPXLORDR = 0` (BGR): byte 0 of a pixel is blue,
-  which matches the `RGB_24` encoding and the original Pi1 project.
-- The bluescreen uses the second half of the double height virtual
-  framebuffer (like the Pi4 project), so the application output stays
-  visible and `q` switches back.
-- `coco` finishes in under a second (90000 increments), `semco` takes
-  about 45 s - as documented in OS ("about 1000x slower", every
-  `P()` waits for a scheduler tick).
-
-
-
+The C64 ROMs and PRG files in `roms/` and `prg/` are
+copyrighted and are not part of the repository.
