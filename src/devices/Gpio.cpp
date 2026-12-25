@@ -35,26 +35,7 @@ unsigned int Gpio::clear (unsigned int pin, unsigned int value) {
 }
 
 unsigned int Gpio::pull (unsigned int pin, unsigned int value) {
-    if (pin > Gpio::CONFIG::MAX_PIN) return 0;
-    if (value > 2) return 0;
-
-    /*
-     * BCM2835 (Pi1): GPPUD selects the pull type and GPPUDCLK0/1 clock
-     * it to the pin. The Pi4 uses the GPPUPPDN registers instead.
-     */
-    Peripherals::write32(Gpio::ADDR::GPPUD, value);
-    for (volatile int i = 0; i < 150; ++i) {}
-
-    if (pin < 32) {
-        Peripherals::write32(Gpio::ADDR::GPPUDCLK0, 1u << pin);
-    } else {
-        Peripherals::write32(Gpio::ADDR::GPPUDCLK1, 1u << (pin - 32));
-    }
-    for (volatile int i = 0; i < 150; ++i) {}
-
-    Peripherals::write32(Gpio::ADDR::GPPUDCLK0, 0);
-    Peripherals::write32(Gpio::ADDR::GPPUDCLK1, 0);
-    return 1;
+    return Gpio::call(pin, value, Gpio::ADDR::GPPUPPDN0, 2, Gpio::CONFIG::MAX_PIN);
 }
 
 unsigned int Gpio::function (unsigned int pin, unsigned int value) {

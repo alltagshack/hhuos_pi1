@@ -1,33 +1,59 @@
-# Raspberry Pi 1 boot configuration for hhuOS-C64
-#
-# Put this file together with bootcode.bin, start.elf and kernel.img on the
-# FAT boot partition of the SD card.
+[pi4]
+# if you want to place code before kernel8 loads (default armstub8 is in EEPROM or start4.elf),
+# you have to place it here. It is unsure, if 'armstub8-rpi4.bin' is a default name and
+# makes this config line obsolte.
+#armstub=armstub8-rpi4.bin
 
-# Kernel file loaded by the firmware. On the Pi1 it is loaded as a raw
-# binary at address 0x8000 (kernel.img is the flat binary of kernel.elf).
-kernel=kernel.img
+# a 0 disable GIC-400 and run the Pi4 in a leagacy mode (not used in hhuOS)
+#enable_gic=0
 
-# Memory split: 64 MB reserved for the GPU. The kernel heap ends at
-# 0x1C000000, which matches this split on a 512 MB board.
-gpu_mem=64
+# Make access to full physical 35Bit. May need change in peripherails.hpp and device tree file.
+# And peripherial address e.g 0xFE00_0000 -> 4_7E00_0000
+#arm_peri_high=1
 
-# The kernel configures GPIO14/15 and the PL011 UART itself and requests
-# the 3 MHz UART clock through the mailbox, so the firmware should not
-# take over the serial console.
-enable_uart=0
+[all]
+# for UART, PWM, Sound etc. this is a essential config:
+core_freq_min=500
 
-# Alternative to the mailbox clock request: let the firmware set the
-# UART clock. The kernel's 115200 baud divisor assumes 3 MHz.
-#init_uart_clock=3000000
+# Display Monitor Timings and is the standard that is typically used by monitors (must have?)
+hdmi_group=2
 
-# Short firmware output.
-boot_delay=0
-disable_splash=1
+# would force hdmi audio output, but actually only A/V connector works
+#hdmi_drive=2
 
-# Framebuffer for the C64 video output (requested by the kernel via the
-# mailbox later). These are optional defaults.
-#framebuffer_width=640
-#framebuffer_height=480
-#framebuffer_depth=32
-#framebuffer_ignore_alpha=1
+# force hdmi output (ignores, if something is pluged in or not)
 #hdmi_force_hotplug=1
+
+# stereo, unsigned 8bit 44.1kHz, PCM
+ramfsfile=sample.wav
+# argb 32bit (not storing color deep)
+#ramfsfile=logo.bmp
+# maybe (parameter is still undocumented 2021-08-09) an
+# addresse above 8F0 0000 will not work.
+ramfsaddr=0x1C0000
+
+# If you use A/V connector with the pins 40/41 you have to tell "start4.elf"
+# to use them.  In combination with the .dtb file (device tree binary)
+# this mapping is done. On an old Pi4B pcb scheme or the compute module
+# these audio pins can be 12/13 or 18/19. These audio=on default must
+# not be set on new linux kernel. These kernels reads and maybe re-param
+# the device tree with special raspberry pi tools.
+dtparam=audio=on
+
+# This disables the start4.elf to load armstub8 which is run before 0x80000
+#kernel_old=1
+# To force 64bit on 'kernel_old=1' do this:
+#arm_64bit=1
+#disable_commandline_tags=1
+
+# eeprom boot sees it and start start4db.elf + fixup4db.dat
+# You get some debug info on UART1 GPIO 14/15.
+# -> Conflict with my kernel8.img, which accesses the same UART1 interface
+#start_debug=1
+#uart_2ndstage=1
+
+# set initial GPIO 22..27 to ALT4 = ARM JTAG
+#enable_jtag_gpio=1
+
+# a 1 enables USB-C power as OTG-Link
+#otg_mode=1

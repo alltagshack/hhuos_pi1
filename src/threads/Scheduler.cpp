@@ -1,215 +1,162 @@
-#include "Scheduler.hpp"
+#include <cstddef> // we need it for size_t and sizeof()
 
 #include "OS.hpp"
+#include "heap/MM.hpp"
 #include "devices/CPU.hpp"
-#include "kernel/Critical.hpp"
-#include "threads/OYieldCall.hpp"
-#include "threads/PauseCall.hpp"
+#include "threads/Scheduler.hpp"
 #include "threads/Thread.hpp"
+#include "exceptions/Calls.hpp" // breakpoint and "System" calls
 #include "threads/YieldCall.hpp"
+#include "threads/PauseCall.hpp"
+#include "threads/OYieldCall.hpp"
+#include "libs/Queue.hpp"
 
 Queue<Thread> Scheduler::chain;
 unsigned long Scheduler::_nextid;
-Thread* Scheduler::_actual;
+Thread * Scheduler::_actual;
 unsigned int Scheduler::_mode;
-volatile unsigned long Scheduler::switchCount = 0;
 
-namespace {
-
-/*
- * Entry trampoline for a fresh thread. It runs on the new thread's
- * stack and receives the Thread pointer in r0 (restored from the
- * initial context frame).
- */
-void kickoff(Thread* thread)
-{
-    if (thread->_mode == Thread::MODE::co_fresh) {
-        thread->_mode = Thread::MODE::co_young;
+void kickoff (Thread * t) {
+    if (t->_mode == Thread::MODE::co_fresh) {
+        t->_mode = Thread::MODE::co_young;
         Scheduler::_mode = Scheduler::MODE::PAUSE;
     } else {
-        thread->_mode = Thread::MODE::young;
+        t->_mode = Thread::MODE::young;
     }
-    thread->start();
+    t->start();
 }
 
-/*
- * Build the initial context frame for a fresh thread. It has the same
- * layout as the frame built by the exception entry in startup.S:
- *
- *   [15] SPSR       (restored into CPSR by RFE)
- *   [14] return addr (restored into PC by RFE) -> kickoff
- *   [13] lr
- *   [12] r12
- *   ...
- *   [ 0] r0         -> Thread pointer
- */
-void setupFresh(Thread* thread)
-{
-    uint32_t* sp = thread->_stackPointer;
-
-    *--sp = 0x53; /* SPSR: SVC mode, IRQ enabled, FIQ disabled */
-    *--sp = reinterpret_cast<uint32_t>(kickoff);
-    *--sp = 0; /* lr */
-    for (int i = 0; i < 13; ++i) {
-        *--sp = 0; /* r12 ... r0 */
-    }
-    sp[0] = reinterpret_cast<uint32_t>(thread);
-    thread->_stackPointer = sp;
-}
-
-} // namespace
-
-void Scheduler::init()
-{
-    _mode = MODE::NON_INIT;
-    _nextid = 1;
-    _actual = nullptr;
-
+void Scheduler::init () {
+    Scheduler::_mode = Scheduler::MODE::NON_INIT;
+    Scheduler::_nextid = 1;
+    Scheduler::_actual = nullptr;
     YieldCall::me()->plugin();
     OYieldCall::me()->plugin();
     PauseCall::me()->plugin();
 }
 
-void Scheduler::add(Thread* thread)
-{
-    snooze();
-    chain.push(thread);
+void Scheduler::run () {
+    Scheduler::_mode = Scheduler::MODE::RUNNING;
+    // a powersave endless loop
+    while (true) CPU::me().wait();
 }
 
-void Scheduler::kill(Thread* thread)
-{
-    thread->_mode = Thread::MODE::killed;
+void Scheduler::add (Thread * t) {
+    Scheduler::snooze();
+    chain.push(t);
 }
 
-void Scheduler::kill(unsigned long tid)
-{
-    CriticalSection critical;
+void Scheduler::kill (Thread * t) {
+    t->_mode = Thread::MODE::killed;
+}
 
-    for (unsigned long i = 0; i < chain.size(); ++i) {
-        Thread* it = chain.at(i);
-        if (it != nullptr && it->_id == tid) {
+void Scheduler::kill (unsigned long tid) {
+    CPU::me().disable_int();
+    Thread * it = Scheduler::chain.warp();
+    for (unsigned i=0; i < Scheduler::chain.size(); ++i) {
+        if (it->_id == tid) {
             it->_mode = Thread::MODE::killed;
+            CPU::me().enable_int();
             return;
         }
+        it = Scheduler::chain.warp();
     }
+    CPU::me().enable_int();
 }
 
-bool Scheduler::exists(Thread* thread)
-{
-    snooze();
-
-    /*
-     * The search must not touch the round robin order. The join loops
-     * of the apps call exists() on every turn, and a warp() based
-     * search rotates their own Foo threads behind the point where
-     * switchover() would pick them - they then never get the CPU
-     * again and the app never finishes.
-     */
-    CriticalSection critical;
-
-    for (unsigned long i = 0; i < chain.size(); ++i) {
-        Thread* it = chain.at(i);
-        if (it != nullptr && it->_id == thread->_id) {
-            return true;
-        }
+bool Scheduler::exists (Thread * t) {
+    Scheduler::snooze();
+    Thread * it = Scheduler::chain.warp();
+    for (unsigned i=0; i < Scheduler::chain.size(); ++i) {
+        if (it->_id == t->_id) return true;
+        it = Scheduler::chain.warp();
     }
     return false;
 }
 
-void Scheduler::dump()
-{
-    CriticalSection critical;
-
-    for (unsigned long i = 0; i < chain.size(); ++i) {
-        Thread* it = chain.at(i);
-        if (it != nullptr) {
-            it->dump();
-        }
+void Scheduler::dump () {
+    Thread * it = Scheduler::chain.warp();
+    for (unsigned i=0; i < Scheduler::chain.size(); ++i) {
+        it->dump();
+        it = Scheduler::chain.warp();
     }
 }
 
-void Scheduler::switchover()
-{
-    if (_mode == MODE::PREEMPT_BUT_PAUSE) {
+void Scheduler::switchover () {
+    
+    if (Scheduler::_mode == Scheduler::MODE::PREEMPT_BUT_PAUSE) return;
+    
+    if (Scheduler::_mode == Scheduler::MODE::PAUSE) {
+        Scheduler::_mode = Scheduler::MODE::PREEMPT_BUT_PAUSE;
+        return;
+    }
+    
+    if (Scheduler::_mode == Scheduler::MODE::NON_INIT || Scheduler::chain.isEmpty()) {
+        Scheduler::_actual = nullptr;
         return;
     }
 
-    if (_mode == MODE::PAUSE) {
-        _mode = MODE::PREEMPT_BUT_PAUSE;
-        return;
-    }
-
-    if (_mode == MODE::NON_INIT || chain.isEmpty()) {
-        _actual = nullptr;
-        return;
-    }
-
-    Thread* actual = _actual;
-
-    /* Find the next runnable thread; drop killed threads at the head. */
-    Thread* next = chain.first();
-    while (next->_mode == Thread::MODE::killed) {
-        chain.pop();
-        delete next;
-
-        if (chain.isEmpty()) {
-            _actual = nullptr;
-            return;
+    Thread * actual = Scheduler::_actual;
+    
+    // get the next running Thread from to head of the chain
+    Thread * n = Scheduler::chain.first();
+    
+    // a marker to find a Thread, which is not killed or in an other "not runnable" mode
+    bool unfineThread = true;
+    
+    while (unfineThread) {
+        if (n->_mode == Thread::MODE::killed) {
+            Scheduler::chain.pop();
+            delete n;
+            n = Scheduler::chain.first();
+        } else {
+            unfineThread = false;
         }
-        next = chain.first();
+        // the Shell Thread should always be there and never killed
+        //-> while is not endless
     }
 
-    if (actual != nullptr && actual->_mode != Thread::MODE::killed) {
-        /* Save the context frame of the running thread. */
-        actual->_stackPointer = OS::context;
+    Thread * nextask = n;
+    
+    // this could happend in a very initial state or after exit/kill a task
+    if (Scheduler::_actual == nullptr) actual = nextask;
 
-        if (actual->_mode == Thread::MODE::young) {
-            actual->_mode = Thread::MODE::normal;
-        }
-        if (actual->_mode == Thread::MODE::co_young) {
-            actual->_mode = Thread::MODE::cooperate;
-        }
+    if (actual->_mode == Thread::MODE::young) {
+        actual->_mode = Thread::MODE::normal;
     }
-
-    if (next->_mode == Thread::MODE::fresh
-        || next->_mode == Thread::MODE::co_fresh) {
-        setupFresh(next);
+    
+    if (actual->_mode == Thread::MODE::co_young) {
+        actual->_mode = Thread::MODE::cooperate;
     }
-
-    _actual = next;
-    chain.warp();
-    ++next->_switches;
-
-    if (next->_mode == Thread::MODE::cooperate) {
-        _mode = MODE::PAUSE;
+    
+    for (int i=0; i < 104; ++i) {
+        // save actual regs to the END! of the actual Task Stack
+        actual->_stack[i] = os_regs[i];
+        // and restore regs coming from the next task
+        os_regs[i] = nextask->_stack[i];
     }
+    
+    if (
+        nextask->_mode == Thread::MODE::fresh ||
+        nextask->_mode == Thread::MODE::co_fresh
+    ) {
+        os_regs[29] = (uint64_t)(nextask->_stackPointer); // frame pointer
+        os_regs[31] = (uint64_t)(nextask->_stackPointer); // sp
+        os_regs[32] = (uint64_t)kickoff;                  // elr_EL1
+        os_regs[0] = (uint64_t)(nextask);                 // parameter for kickoff
+    }
+    
+    Scheduler::_actual = nextask;
+    chain.warp(); // the next running Thread is at the end of chain!
 
-    /* The exception entry restores whatever OS::context points to. */
-    OS::context = next->_stackPointer;
-    ++switchCount;
+    if (nextask->_mode == Thread::MODE::cooperate) {
+        Scheduler::_mode = Scheduler::MODE::PAUSE;
+    }
 }
 
-void Scheduler::run()
-{
-    _mode = MODE::RUNNING;
-    CPU::me().enable_int();
-
-    for (;;) {
-        CPU::me().wait();
-    }
+void Scheduler::snooze () {
+    // active waiting "a bit" on a new scheduling event
+    unsigned long now = OS::systime;
+    while (OS::systime == now);
 }
 
-void Scheduler::snooze()
-{
-    uint32_t cpsr;
-    __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
-
-    /* Without enabled interrupts no scheduling event can happen. */
-    if ((cpsr & (1u << 7)) != 0) {
-        return;
-    }
-
-    const unsigned long now = OS::systime;
-    while (OS::systime == now) {
-    }
-}

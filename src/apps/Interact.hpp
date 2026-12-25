@@ -29,7 +29,7 @@ public:
         _cnt = 0;
     }
     
-    char * name () {return "Interact (UART)";}
+    char * name () {return "Interact (UART, PS/2)";}
     void main ();
 };
 

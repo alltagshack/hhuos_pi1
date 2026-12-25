@@ -1,61 +1,93 @@
-#pragma once
+#ifndef __Dispatcher_include__
+#define __Dispatcher_include__ 1
 
-#include <stdint.h>
+#include <cstdint> // the uintX_t stuff is cool
 
-#include "ServiceRoutine.hpp"
+#include "exceptions/ServiceRoutine.hpp"
+#include "exceptions/Bluescreen.hpp"
 
-/*
- * Interrupt dispatcher (ported from the Pi4 project).
- *
- * Every ISR registers itself with assign(). The assembly exception entry
- * calls irq_dispatch()/svc_dispatch(), which hand over the context frame
- * of the interrupted thread (OS::context) and restore whatever
- * OS::context points to afterwards.
- *
- * https://github.com/rust-embedded/rust-raspberrypi-OS-tutorials/tree/master/13_exceptions_part2_peripheral_IRQs
+/** dispatch function.
+ * 
+ * This routine is part of the [startup.S](startup_S.html) and
+ * is a part of in the exception/interrupt vectors.
+ * 
+ * @see [startup.S](startup_S.html)
  */
-extern "C" uint32_t* irq_dispatch(uint32_t* sp);
-extern "C" uint32_t* svc_dispatch(uint32_t* sp);
-extern "C" uint32_t* abort_dispatch(uint32_t* sp, unsigned long type,
-    uint32_t fault, uint32_t status);
+extern "C" void dispatch (unsigned long type);
 
+/**
+ * Dispatcher.
+ * Here is the Interrupt Dispatcher (Exception handler) stuff.
+ * Every ISR has to assign to it. The VBAR_ELn has
+ * pointer to "exc_vector" in [startup.S](startup_S.html) with entries to dispatch(). It
+ * executes report to trigger the concret ISR.
+ * 
+ * https://github.com/rust-embedded/rust-raspberrypi-OS-tutorials/tree/master/13_exceptions_part2_peripheral_IRQs
+ * The GICv2 in the Raspberry Pi 4, on the other hand, uses a different scheme. 
+ * IRQ numbers 0..31 are for private IRQs. Those are further subdivided into 
+ * SW-generated (SGIs, 0..15) and HW-generated (PPIs, Private Peripheral 
+ * Interrupts, 16..31). Numbers 32..1019 are for shared hardware-generated 
+ * interrupts (SPI, Shared Peripheral Interrupts). SPI 180 e.g. is
+ * a PCIE HOST MSI (Message Signaled Interrupt).
+ * 
+ * https://github.com/rsta2/circle/blob/master/lib/interruptgic.cpp
+ * 
+ * @see dispatch()
+ */
 namespace Dispatcher {
+    extern bool isDispatching;
+    
+    enum CONFIG {
+        SERVICES = 10   ///< max number of asignable service routines!
+    };
 
-/// True while the dispatcher runs (used by the heap critical sections).
-extern bool isDispatching;
+    enum TYPES {
+        FIQ     = 0,
+        IRQ     = 1,
+        SERROR  = 2,
+        DEBUG   = 3
+    };
 
-enum CONFIG {
-    SERVICES = 10 ///< max number of assignable service routines
-};
+    /**
+     * todo: use a linked list instead of an array... or in each field a linked list.
+     * todo: make more than a single service routine possible.
+     * todo: affter assing give an id back to make unasign easier for more than a single service routine.
+     */ 
+    struct Routine {
+        bool isSet;
+        unsigned int spi;
+        ServiceRoutine * sr;
+    };
+    
+    extern Routine map[];
 
-enum TYPES {
-    FIQ = 0,
-    IRQ = 1,
-    SERROR = 2,
-    DEBUG = 3
-};
+    void init ();
+    
+    /**
+     * assing.
+     * Add a concret ISR to the map.
+     * 
+     * @param spi
+     * @param sr Pointer to the concret ServiceRoutine instance.
+     * @return id
+     */
+    int assign (unsigned int spi, ServiceRoutine * sr);
 
-struct Routine {
-    bool isSet;
-    unsigned int spi;
-    ServiceRoutine* sr;
-};
+    /**
+     * unassing.
+     * Remove a concret Service Routine and remove interrupt from controller.
+     * @param id the id in the map
+     */
+    void unassign (int id);
+    
+    /**
+     * report.
+     * execute the Service Routine trigger if exist for spi.
+     * @param spi
+     * @return true if there is a Service Routine for that spi
+     */
+    bool report (unsigned int spi);
 
-extern Routine map[];
+}
 
-/// Reset the map.
-void init();
-
-/// Add an ISR for the given interrupt line. Returns the id.
-int assign(uint32_t spi, ServiceRoutine* sr);
-
-/// Remove an ISR and mask the line if no other ISR uses it.
-void unassign(int id);
-
-/// Trigger all routines of an interrupt line. False if none is assigned.
-bool report(uint32_t spi);
-
-/// Scan the LIC and report every pending interrupt.
-void dispatch();
-
-} // namespace Dispatcher
+#endif

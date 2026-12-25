@@ -1,31 +1,35 @@
-#pragma once
+#ifndef __ServiceRoutine_include__
+#define __ServiceRoutine_include__ 1
 
-#include <stdint.h>
-
-/*
- * A Service Routine (ported from the Pi4 project).
- * Every device with an interrupt (or a system call) must implement
- * plugin() and trigger().
- *
- * Pi1 difference: the exception frame lives on the stack of the
- * interrupted thread and OS::context points to it. A routine that
- * performs a context switch (like the timer) simply lets the scheduler
- * update OS::context; the assembly exception entry restores whatever
- * OS::context points to.
+/**
+ * A Service Routine.
+ * Every Device with an interrupt must be an ISR. It must implement
+ * a trigger and a plugin method. 
  */
 class ServiceRoutine {
+
 public:
     int _id;
 
-    ServiceRoutine() = default;
-    ServiceRoutine(const ServiceRoutine& copy) = delete;
-    ServiceRoutine& operator=(const ServiceRoutine& copy) = delete;
-
+    ServiceRoutine () = default;
+    ServiceRoutine (const ServiceRoutine &copy) = delete;
+    ServiceRoutine &operator= (const ServiceRoutine &copy) = delete;
+       
+    /// @todo with destructor I get a undefined reference to `atexit' on linking!!!
     virtual ~ServiceRoutine() = default;
 
-    /// Add this routine to the dispatching system.
-    virtual void plugin() = 0;
+    /**
+     * plug it in.
+     * to add the Service Routine to a dispatching system.
+     */
+    virtual void plugin () = 0;
 
-    /// Called by the dispatching system when the service is needed.
-    virtual void trigger() = 0;
+    /**
+     * trigger.
+     * this method is called from the dispatching system, if
+     * the service routine is needed.
+     */
+    virtual void trigger () = 0;
 };
+
+#endif

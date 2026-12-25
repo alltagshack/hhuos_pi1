@@ -1,70 +1,77 @@
-#pragma once
+#ifndef __MMLinkedList_include__
+#define __MMLinkedList_include__ 1
 
-#include <stdint.h>
-
+#include <cstdint> // the uintX_t stuff is cool
 #include "heap/MM.hpp"
 
-/*
- * Heap with a linked list of chunks (ported from the Pi4 project).
- * Every allocation is preceded by a Chunk header.
+/**
+ * Heap Memory Management with a linked
+ * list in Heap (Chunk Head before the return pointer)
  */
 class MMLinkedList : public MM {
+
 public:
+    /// we need it for delete
+    void free (void * ptr);
+    /// we need it for new
+    void * alloc (uint64_t req_size);
+    /// use blockid to get the ptr of a block and free it (optional)
+    void freeById (uint64_t id);
+    /// Prints Data about the Memory usage.
+    void dump (void);
+    /// get the size of free memory.
+    uint64_t unused (void);
+    
     enum ChType {
         Free = 0,
         Used = 1,
-        Rest = 2,   ///< free remainder of a split chunk
-        Recyc = 3,  ///< used chunk that was a remainder before
-        Joined = 4, ///< free chunk created by joining
-        Reused = 5  ///< used chunk that was not split
+        Rest = 2,   ///< is free, too
+        Recyc = 3,  ///< is used, but was a rest before usage
+        Joined = 4, ///< is free, but was build via a join process
+        Reused = 5  ///< is used, but was not cutted into 2 parts during alloc
+    };
+    
+    struct Chunk { 
+        uint64_t _id;   ///< 8bytes
+        uint64_t _size; ///< requested size
+        uint64_t _dif;  ///< the difference between requested size and real size
+        ChType   _type; ///< ?? bytes
+        Chunk *  _prev; ///< pointer is a address = 8 bytes
+        Chunk *  _next; ///< pointer is a address = 8 bytes
     };
 
-    struct Chunk {
-        uint32_t _id;
-        uint32_t _size;
-        uint32_t _dif;
-        ChType _type;
-        Chunk* _prev;
-        Chunk* _next;
-    };
-
-    void free(void* ptr) override;
-    void* alloc(uint32_t reqSize) override;
-    void freeById(uint32_t id) override;
-    void dump() override;
-    uint32_t unused() override;
-
-    /// Join a node with its free neighbours.
-    void join(Chunk* node);
-
-    /// The memory manager is a singleton.
-    static MMLinkedList& me()
-    {
+    /// join prev and next Chunk of node, if they are free,rest,joined 
+    void join (Chunk * node);
+    
+    /// MM is singleton
+    static MMLinkedList & me () {
         static MMLinkedList mm;
         return mm;
     }
 
 private:
-    /// Dump one chunk.
-    void dump(Chunk* node);
+    Chunk * CNULL;
 
-    MMLinkedList();
-    MMLinkedList(const MMLinkedList&) = delete;
-    void operator=(MMLinkedList const&) = delete;
+    Chunk * _head;
+    
+    /// every Block gets a new Block Id
+    uint64_t _ids;
 
-    Chunk* CNULL;
+    /// Bytes used+free
+    uint64_t _total;
+    /// number of used Bytes
+    int64_t _used;
+    /// number of requested-freed Bytes
+    uint64_t _requested;
 
-    Chunk* _head;
+    /// dump to serial some node infos
+    void dump (Chunk * node);
 
-    /// Every chunk gets a new id.
-    uint32_t _ids;
-
-    /// Bytes used plus free.
-    uint32_t _total;
-
-    /// Number of used bytes.
-    int32_t _used;
-
-    /// Number of requested bytes.
-    uint32_t _requested;
+    /// MM is singleton = constructor is private
+    MMLinkedList ();
+    MMLinkedList (const MMLinkedList &) = delete;
+    void operator= (MMLinkedList const &) = delete;
+    
 };
+
+#endif

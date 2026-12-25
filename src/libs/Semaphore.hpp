@@ -18,9 +18,8 @@ class Semaphore {
 
 private:
     Semaphore (const Semaphore &copy);
-    /// shared between threads: the polling loops must not cache them
-    volatile int _atomicCount;
-    volatile bool _lock;
+    int _atomicCount;
+    bool _lock;
     
 public:
     Semaphore (int c) {

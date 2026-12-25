@@ -8,9 +8,11 @@
 #define Shell_MAXLINE 100
 
 /**
- * Command Shell (ported from the Pi4 project).
- * This is a command shell to start threads, see memory chunks and
- * processes and more.
+ * Command Shell.
+ * This is a command shell to start Threads, see Memory Chunks and processes and more.
+ * To make the memory dump more clean at the OS beginning, the Shell and the Stack
+ * for this Thread is static and in {@link OS}
+ * @see OS.hpp
  */
 class Shell : public Thread {
 
@@ -20,12 +22,8 @@ private:
     void operator= (Shell const &) = delete;
 
     char _line[Shell_MAXLINE];
-    /**
-     * _count is written by the Interact thread and read by the shell
-     * thread, so it has to be volatile: the compiler must not keep it in
-     * a register across the polling loop.
-     */
-    volatile int _count;
+    int _count;
+    bool _withBell;
 
     void clean ();
 
@@ -46,7 +44,8 @@ public:
 
     /**
      * try Execute _line.
-     * The Main loop of the Shell Thread tries to execute the Shell-Line.
+     * The Main loop of the Shell Thread tries to execute the Shell-Line. It
+     * play a bell on success, if _withBell is true (command: bell on).
      * @return is true, if it was possible to execute the command in _line
      */
     bool tryExecute ();

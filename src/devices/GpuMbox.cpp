@@ -1,40 +1,28 @@
-#include "GpuMbox.hpp"
+#include "devices/GpuMbox.hpp"
 
-/*
- * The buffer must be 16-byte aligned as only the upper 28 bits of the
- * address can be passed via the mailbox to the GPU.
- */
-volatile uint32_t __attribute__((aligned(16))) GpuMbox::_callBuffer[40];
+// The buffer must be 16-byte aligned as only the upper 28
+// bits of the address can be passed via the mailbox to the GPU
+volatile unsigned int __attribute__((aligned(16))) GpuMbox::_callBuffer[40];
 
-bool GpuMbox::call(uint8_t channel)
-{
-    /* 28-bit address (MSB) and 4-bit channel value (LSB). */
-    const uint32_t reqBuffer =
-        (reinterpret_cast<uint32_t>(_callBuffer) & ~0xFu) | (channel & 0xFu);
+bool GpuMbox::call (unsigned char channel) {
+    // 28-bit address (MSB) and 4-bit value (LSB)
+    unsigned int reqBuffer = ((unsigned int)((long) &(GpuMbox::_callBuffer)) &~ 0xF) | (channel & 0xF);
 
-    /*
-     * Bounded waits: without a VideoCore (or in an emulator) the mailbox
-     * may never answer and the kernel must not hang forever.
-     */
-    uint32_t timeout = 1000000;
-    while ((Peripherals::read32(ADDR::STATUS) & FLAG::FULL) && --timeout != 0) {
-    }
-    if (timeout == 0) {
-        return false;
-    }
+    // Wait until we can write
+    while (Peripherals::read32(GpuMbox::ADDR::STATUS) & GpuMbox::FLAG::FULL);
+    
+    // Write the address of our buffer to the mailbox with the channel appended
+    Peripherals::write32(GpuMbox::ADDR::WRITE, reqBuffer);
 
-    Peripherals::write32(ADDR::WRITE, reqBuffer);
+    while (1) {
+        // Is there a reply?
+        while (Peripherals::read32(GpuMbox::ADDR::STATUS) & GpuMbox::FLAG::EMPTY);
 
-    while (timeout-- != 0) {
-        if ((Peripherals::read32(ADDR::STATUS) & FLAG::EMPTY) != 0) {
-            continue;
-        }
-
-        /* Is it a reply to our message? */
-        if (reqBuffer == Peripherals::read32(ADDR::READ)) {
-            return _callBuffer[1] == FLAG::RESPONSE;
+        // Is it a reply to our message?
+        if (reqBuffer == Peripherals::read32(GpuMbox::ADDR::READ)) {
+            // Is it successful?
+            return GpuMbox::_callBuffer[1] == GpuMbox::FLAG::RESPONSE;
         }
     }
-
     return false;
 }

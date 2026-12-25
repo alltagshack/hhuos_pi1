@@ -1,26 +1,26 @@
-#pragma once
+#ifndef __Serial_HPP__
+#define __Serial_HPP__ 1
 
-/*
- * Serial interface (ported from the Pi4 project).
- * Used as keyboard replacement by the Interact thread.
- */
 class Serial {
+
 public:
-    virtual void write(const char* buffer) = 0;
-    virtual void write(unsigned char ch) = 0;
-    virtual unsigned char read() = 0;
-    virtual bool readReady() = 0;
-    virtual bool writeReady() = 0;
+    virtual void write (const char *buffer) = 0;
+    virtual void write (unsigned char ch) = 0;
+    virtual unsigned char read () = 0;
+    virtual bool readReady () = 0;
+    virtual bool writeReady () = 0;
+    
+    /// dummy. only important for miniuart1 with software buffer.
+    virtual void loadOutputFifo () {}
 
-    /// Dummy: only important for a mini UART with a software buffer.
-    virtual void loadOutputFifo() {}
-
-    virtual ~Serial() {}
+    virtual ~Serial () {}
 
 protected:
-    Serial() {}
+    Serial () {}
 
 private:
-    Serial(const Serial&) = delete;
-    void operator=(const Serial&) = delete;
+    Serial (const Serial &) = delete;
+    void operator= (Serial const &) = delete;
 };
+
+#endif

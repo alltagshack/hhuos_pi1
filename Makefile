@@ -1,49 +1,37 @@
-# Pi1 hhuOS C64 - bare-metal build for BCM2835 / ARM1176JZF-S
+all: clean kernel
 
-TOOLCHAIN ?= $(CURDIR)/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1
-CROSS     := $(TOOLCHAIN)/bin/arm-none-eabi-
-CXX       := $(CROSS)g++
-OBJCOPY   := $(CROSS)objcopy
+doc: Doxyfile README.md
+	rm -rf public
+	mkdir public
+	cp README.md src/
+	doctoc src/README.md
+	doxygen Doxyfile
+	rm -rf src/README.md
+	cp *.png public/
+	cp --parents docs/hhuOS_auf_Pi4/images/*.png public/
 
-ARCH      := -mcpu=arm1176jzf-s -marm -mfloat-abi=soft
-INCLUDES  := -Isrc -Isrc/kernel -Isrc/devices
+kernel: 
+	$(MAKE) -C src/
 
-CXXFLAGS  := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra \
-             -Wno-write-strings \
-             -ffreestanding -fno-exceptions -fno-rtti \
-             -fno-threadsafe-statics -fno-use-cxa-atexit \
-             -fno-stack-protector $(INCLUDES) -MMD -MP
-ASFLAGS   := $(ARCH) -g $(INCLUDES) -MMD -MP
-LDFLAGS   := $(ARCH) -nostdlib -nostartfiles -T src/link.ld
-LDLIBS    := -lgcc
+emu:
+	# -d in_asm, ... = enable logging of specified items (use '-d help' for a list of log items)
+	# see: https://github.com/bztsrc/raspi3-tutorial#emulation
+	qemu-system-aarch64 \
+	 -M raspi3 \
+	 -kernel sdcard/kernel8.img \
+	  -serial null -serial stdio
 
-SRC_CXX   := $(shell find src -name '*.cpp')
-SRC_ASM   := $(shell find src -name '*.S')
-OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o)
-DEP       := $(OBJ:.o=.d)
-
-TARGET    := sdcard/kernel.img
-
-.PHONY: all clean run-qemu
-
-all: $(TARGET)
-
-$(TARGET): kernel.elf
-	$(OBJCOPY) -O binary $< $@
-
-kernel.elf: $(OBJ)
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
-
-%.cpp.o: %.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-%.S.o: %.S
-	$(CXX) $(ASFLAGS) -c $< -o $@
-
-run-qemu: kernel.elf
-	qemu-system-arm -M raspi1ap -m 512 -kernel kernel.elf -serial stdio -display none
+emu_notes:
+	# -d in_asm, ... = enable logging of specified items (use '-d help' for a list of log items)
+	# see: https://github.com/bztsrc/raspi3-tutorial#emulation
+	qemu-system-aarch64 \
+	 -M raspi3 \
+	 -cpu cortex-a57 \
+	 -dtb sdcard/bcm2711-rpi-4-b.dtb \
+	 -kernel sdcard/kernel8.img \
+	 -d in_asm \
+	 -m 4G \
+	 -serial mon:stdio
 
 clean:
-	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET)
-
--include $(DEP)
+	$(MAKE) -C src/ clean

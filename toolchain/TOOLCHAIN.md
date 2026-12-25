@@ -1,22 +1,16 @@
-# Bundled toolchain
+# 10.2-2020.11-x86_64-aarch64-none-elf-manifest
 
-The toolchain is downloaded into this directory and is not tracked by git.
-Only this description is checked in.
 
-- Name: xPack GNU Arm Embedded GCC
-- Version: 15.2.1-1.1 (GCC 15.2.1, 2025-12-03)
-- Host: x86_64 Linux
-- Target: `arm-none-eabi` (bare-metal ARM, EABI)
-- Archive: `xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz`
-- Source: <https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/tag/v15.2.1-1.1>
-- Extracted to: `toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1/`
-- Project CPU: ARM1176JZF-S (Raspberry Pi 1, BCM2835, ARMv6)
 
-The `Makefile` uses:
 
-```
-TOOLCHAIN ?= $(CURDIR)/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1
-```
 
-To restore the toolchain, download the archive from the release page above
-and extract it in this directory.
+binutils_configure='--enable-64-bit-bfd --enable-targets=arm-none-eabi,aarch64-none-linux-gnu,aarch64-none-elf --enable-initfini-array --disable-nls --without-x --disable-gdbtk --without-tcl --without-tk --enable-plugins --disable-gdb --without-gdb --target=aarch64-none-elf --prefix=/                         '
+gcc1_configure='--target=aarch64-none-elf --prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/install// --with-gmp=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-mpfr=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-mpc=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-isl=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared --disable-nls --disable-threads --disable-tls --enable-checking=release --enable-languages=c --without-cloog --without-isl --with-newlib --without-headers                     '
+gcc2_configure='--target=aarch64-none-elf --prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/install// --with-gmp=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-mpfr=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-mpc=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-isl=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared --disable-nls --disable-threads --disable-tls --enable-checking=release --enable-languages=c,c++,fortran --with-newlib                                                                     '
+gdb_configure='--enable-64-bit-bfd --enable-targets=arm-none-eabi,aarch64-none-linux-gnu,aarch64-none-elf --enable-initfini-array --disable-nls --without-x --disable-gdbtk --without-tcl --without-tk --with-expat --with-libexpat-prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-python=yes --disable-binutils --disable-sim --disable-as --disable-ld --enable-plugins --target=aarch64-none-elf --prefix=/ --with-mpfr --with-libmpfr-prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-libmpfr-type=static                    '
+gmp_configure='--disable-maintainer-mode --prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared '
+isl_configure='--prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-gmp-prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared                      '
+libexpat_configure='--prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --without-docbook --without-xmlwf                         '
+mpc_configure='--disable-maintainer-mode --prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-gmp=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-mpfr=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared                      '
+mpfr_configure='--disable-maintainer-mode --prefix=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --with-gmp=/tmp/dgboter/bbs/build02--cen7x86_64/buildbot/cen7x86_64--aarch64-none-elf/build/build-aarch64-none-elf/host-tools --disable-shared                       '
+newlib_configure=' --disable-newlib-supplied-syscalls --enable-newlib-io-long-long --enable-newlib-io-c99-formats --enable-newlib-mb --enable-newlib-reent-check-verify --target=aarch64-none-elf --prefix=/'

@@ -1,0 +1,43 @@
+DOXYFILE_ENCODING      = UTF-8
+PROJECT_NAME           = "hhuOS for Pi4"
+
+USE_MDFILE_AS_MAINPAGE = README.md
+
+CREATE_SUBDIRS         = NO
+#OUTPUT_LANGUAGE        = German
+OUTPUT_LANGUAGE        = English
+BRIEF_MEMBER_DESC      = YES
+REPEAT_BRIEF           = YES
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+
+INTERNAL_DOCS          = YES
+CASE_SENSE_NAMES       = YES
+INPUT_ENCODING         = UTF-8
+
+# EXTENSION_MAPPING      = .inc=md
+INPUT                  = src/
+FILE_PATTERNS          = *.S *.cpp *.hpp README.md
+EXAMPLE_PATH           = .
+RECURSIVE              = YES
+
+# Setting the INLINE_SOURCES tag to YES will include the body of functions,
+# classes and enums directly into the documentation.
+# The default value is: NO.
+
+INLINE_SOURCES         = YES
+
+USE_HTAGS              = NO
+
+GENERATE_HTML          = YES
+HTML_OUTPUT            = public
+HTML_FILE_EXTENSION    = .html
+HTML_EXTRA_STYLESHEET  = doxygen_theme_flat_design/doxygen-style.css
+HTML_EXTRA_FILES       = doxygen_theme_flat_design/document.png doxygen_theme_flat_design/closed-folder.png doxygen_theme_flat_design/opened-folder.png
+
+
+GENERATE_LATEX         = NO
+
+# take a look to Makefile in latex/
+#GENERATE_LATEX         = YES
+#LATEX_OUTPUT           = latex

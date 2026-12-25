@@ -1,4 +1,5 @@
-#pragma once
+#ifndef __YIELDCALL_HPP__
+#define __YIELDCALL_HPP__ 1
 
 #include "exceptions/Calls.hpp"
 #include "exceptions/ServiceRoutine.hpp"
@@ -6,39 +7,48 @@
 
 /**
  * CallRoutine to force a switchover() by Scheduler.
- * Attention: a YIELD call is additional and does not guarantee a full
- * thread timespan. Waiting on a changing OS::systime may be a good
- * alternative.
- *
+ * attention: a YIELD Call is additionally and did not garanties a
+ * full Thread timespan. Maybe a while to wait on a changing OS::systime
+ * is a good alternative.
+ * 
  * A Calls::calling(Calls::ID::YIELD) triggers this routine.
  */
 class YieldCall : public ServiceRoutine {
+    
 private:
-    YieldCall(const YieldCall& copy) = delete;
-    YieldCall() = default;
-
+    
+    /// it is private to avoid copying.
+    YieldCall (const YieldCall &copy) = default;
+    YieldCall () = default;
+    
 public:
+
     enum CONFIG {
         ID = Calls::ID::YIELD
     };
 
-    /// Singleton: get the instance.
-    static YieldCall* me()
-    {
-        static YieldCall instance;
-        return &instance;
+    /// Singelton: get the instance.
+    static YieldCall * me() {
+        static YieldCall me;
+        return &me;
     }
 
-    /// Add this service routine to the Calls.
-    void plugin() override
-    {
+    /**
+     * plugin.
+     * this adds the ServiceRoutine to the Calls
+     */
+    void plugin () {
         Calls::assign(YieldCall::CONFIG::ID, me());
     }
 
-    /// The Calls::report() tries to trigger this service routine.
-    void trigger() override
-    {
+    /**
+     * trigger.
+     * The Calls::report() tries to trigger this ServiceRoutine.
+     */
+    void trigger () {
         Scheduler::_mode = Scheduler::MODE::RUNNING;
         Scheduler::switchover();
     }
 };
+
+#endif

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef __OYIELDCALL_HPP__
+#define __OYIELDCALL_HPP__ 1
 
 #include "exceptions/Calls.hpp"
 #include "exceptions/ServiceRoutine.hpp"
@@ -6,41 +7,49 @@
 
 /**
  * Optional Yield.
- * Like YieldCall, but it only triggers the Scheduler if the Scheduler
- * was triggered by a "preempt" timer during a pause. It will never
- * un-pause a Scheduler that is just "pause" without a preempt before.
- *
- * A Calls::calling(Calls::ID::OYIELD) triggers this routine.
+ * Like YieldCall, but it only triggers the Scheduler to work,
+ * if Schdeuler was triggered by "preempt" timer during a pause.
+ * It will never un-pause the Scheduler, if Scheduler is just "pause"
+ * without a preempt fired before!
  */
 class OYieldCall : public ServiceRoutine {
+    
 private:
-    OYieldCall(const OYieldCall& copy) = delete;
-    OYieldCall() = default;
-
+    
+    /// it is private to avoid copying.
+    OYieldCall (const OYieldCall &copy) = default;
+    OYieldCall () = default;
+    
 public:
+
     enum CONFIG {
         ID = Calls::ID::OYIELD
     };
 
-    /// Singleton: get the instance.
-    static OYieldCall* me()
-    {
-        static OYieldCall instance;
-        return &instance;
+    /// Singelton: get the instance.
+    static OYieldCall * me() {
+        static OYieldCall me;
+        return &me;
     }
 
-    /// Add this service routine to the Calls.
-    void plugin() override
-    {
+    /**
+     * plugin.
+     * this adds the ServiceRoutine to the Calls
+     */
+    void plugin () {
         Calls::assign(OYieldCall::CONFIG::ID, me());
     }
 
-    /// The Calls::report() tries to trigger this service routine.
-    void trigger() override
-    {
+    /**
+     * trigger.
+     * The Calls::report() tries to trigger this ServiceRoutine.
+     */
+    void trigger () {
         if (Scheduler::_mode == Scheduler::MODE::PREEMPT_BUT_PAUSE) {
             Scheduler::_mode = Scheduler::MODE::RUNNING;
             Scheduler::switchover();
         }
     }
 };
+
+#endif

@@ -1,371 +1,375 @@
-#include "Bluescreen.hpp"
+#include <cstdint> // the uint32_t stuff is cool
 
 #include "OS.hpp"
+#include "devices/VESA.hpp"
+#include "exceptions/Dispatcher.hpp"
+#include "exceptions/Bluescreen.hpp"
+#include "libs/CharTool.hpp"
+
+#include "threads/Scheduler.hpp"
 #include "devices/Power.hpp"
 #include "devices/Serial.hpp"
-#include "devices/VESA.hpp"
-#include "libs/CharTool.hpp"
-#include "threads/Scheduler.hpp"
 
-namespace {
+// if you uncomment this, this mem area is shown instead of the SP area
+//#define DEBUGADDRESS 0x800000
 
-/*
- * The bluescreen has to work autonomously in the error case. If a second
- * fault happens while it is on screen, the abort vector resets the stack
- * and a redraw would recurse forever - so the system halts instead.
- */
-bool inBluescreen = false;
+// normally with just hardware addr only 35bit are relevant on Pi4
+//#define DISPLAYADDRMASK 0x0000000fffffffff  // 36bit
+#define DISPLAYADDRMASK   0x00000000ffffffff  // 32bit
 
-/*
- * The bluescreen runs with interrupts disabled and redraws itself in a
- * loop until the user sends a serial command.
- */
-bool interacting = true;
-int base = 16;
-int addrOff = 0;
-uint32_t mem = 0;
+void bluescreen (unsigned long type, unsigned long spi) {
+    uint64_t sp = os_regs[31];
 
-const char* typeName(unsigned long type)
-{
-    switch (type) {
-    case Bluescreen::FIQ:
-        return "FIQ";
-    case Bluescreen::IRQ:
-        return "IRQ without service routine";
-    case Bluescreen::SERROR:
-        return "SError (asynchronous)";
-    case Bluescreen::DEBUG:
-        return "Supervisor CALL without service routine";
-    case Bluescreen::PREFETCH_ABORT:
-        return "Prefetch Abort (instruction fetch)";
-    case Bluescreen::DATA_ABORT:
-        return "Data Abort";
-    default:
-        return "Unknown exception";
-    }
-}
+#ifndef DEBUGADDRESS
+    uint64_t mem = sp;
+#else
+    uint64_t mem = DEBUGADDRESS;
+#endif
 
-void hex(unsigned long long value)
-{
-    char buf[20];
-    int pos = CharTool::bit64ToStr(value, buf, 16, true);
-    buf[pos] = '\0';
-    OS::serial->write(buf);
-}
-
-/// Undo the alignment check that the "fault" command switched on.
-void restoreAlignmentCheck()
-{
-    uint32_t sctlr;
-    __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-    sctlr &= ~0x2u;
-    __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(sctlr));
-}
-
-/// Print one memory cell with the address; matching values get a color.
-void dumpCell(uint32_t address, uint32_t sp, uint32_t pc, uint32_t lr,
-    uint32_t fault)
-{
-    if (address >= 0x8000 && address < 0x20000000) {
-        if (address == sp) {
-            VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
-        } else if (address == pc) {
-            VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
-        } else if (address == fault) {
-            VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
-        } else if (address == lr) {
-            VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::gray);
-        } else {
-            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-        }
-
-        VESA::me().print(address, 16, true);
-        VESA::me().print(":");
-        VESA::me().print(*reinterpret_cast<volatile uint32_t*>(address),
-            base == 0 ? 10 : base, true);
-    } else {
-        VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-        VESA::me().print("--------:--------");
-    }
-}
-
-void drawScreen(unsigned long type, unsigned long code, unsigned long status)
-{
-    /* the second half of the double height virtual screen */
-    VESA::me().offset(VESA::me()._yres, false);
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-    VESA::me().clear(VESA::RGB::blue);
-
-    VESA::me().setpos(0, 0, 0);
-    VESA::me().print("OS EXCEPTION\n");
-    VESA::me().print(typeName(type));
-    VESA::me().print("\n\n");
-
-    VESA::me().print("type:           ");
-    switch (type) {
-    case Bluescreen::IRQ:
-        VESA::me().print("IRQ, line=").print(code, 10);
-        break;
-    case Bluescreen::DEBUG:
-        VESA::me().print("CALL #").print(code, 10);
-        break;
-    case Bluescreen::PREFETCH_ABORT:
-    case Bluescreen::DATA_ABORT:
-        VESA::me().print("ABORT, status=").print(status, 16, true);
-        break;
-    default:
-        VESA::me().print(typeName(type));
-        break;
-    }
-    VESA::me().print("\n");
-
-    const uint32_t sp = reinterpret_cast<uint32_t>(OS::context);
-    const uint32_t pc = OS::context != nullptr ? OS::context[14] : 0;
-    const uint32_t lr = OS::context != nullptr ? OS::context[13] : 0;
-    const uint32_t spsr = OS::context != nullptr ? OS::context[15] : 0;
-
-    if (type == Bluescreen::PREFETCH_ABORT || type == Bluescreen::DATA_ABORT) {
-        VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
-        VESA::me().print("fault addr.:    ").print(code, 16, true).print("\n");
-        VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
-        VESA::me().print("instr. addr.:   ").print(pc - 8, 16, true).print("\n");
-    } else {
-        VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
-        VESA::me().print("instr. addr.:   ").print(pc, 16, true).print("\n");
-    }
-
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-    VESA::me().print("SPSR:           ").print(spsr, 16, true).print("\n");
-
-    uint32_t sctlr = 0;
-    __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-    VESA::me().print("system control: ").print(sctlr, 16, true).print("\n");
-    VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
-    VESA::me().print("old SP:         ").print(sp, 16, true).print("\n");
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-
-    VESA::me().print("\nSAVED PROGRAM STATUS DETAILS\n\n");
-
-    VESA::me().print("Flags:           ");
-    if ((spsr >> 31) & 1) VESA::me().print("N ");
-    if ((spsr >> 30) & 1) VESA::me().print("Z ");
-    if ((spsr >> 29) & 1) VESA::me().print("C ");
-    if ((spsr >> 28) & 1) VESA::me().print("oVerflow ");
-    VESA::me().print("\nIRQ/FIQ mask:    I=");
-    VESA::me().print((spsr >> 7) & 1, 10);
-    VESA::me().print(" F=");
-    VESA::me().print((spsr >> 6) & 1, 10);
-    VESA::me().print("\nThumb:           T=");
-    VESA::me().print((spsr >> 5) & 1, 10); // CPSR bit 5 is T
-    VESA::me().print("\nMode:            ");
-    switch (spsr & 0x1F) {
-    case 0x10: VESA::me().print("USR (0x10)"); break;
-    case 0x11: VESA::me().print("FIQ (0x11)"); break;
-    case 0x12: VESA::me().print("IRQ (0x12)"); break;
-    case 0x13: VESA::me().print("SVC (0x13)"); break;
-    case 0x17: VESA::me().print("ABT (0x17)"); break;
-    case 0x1B: VESA::me().print("UND (0x1B)"); break;
-    case 0x1F: VESA::me().print("SYS (0x1F)"); break;
-    default: VESA::me().print("unknown"); break;
-    }
-    VESA::me().print("\n\n");
-
-    /* registers: two columns, Pi1 register set */
-    const char* names[16] = { "r0 ", "r1 ", "r2 ", "r3 ", "r4 ", "r5 ",
-        "r6 ", "r7 ", "r8 ", "r9 ", "r10", "r11", "r12", "lr ", "pc ", "psr" };
-    for (int i = 0; i < 16 && OS::context != nullptr; ++i) {
-        const int col = (i < 8) ? 0 : 27;
-        const int row = 16 + (i % 8);
-        VESA::me().setpos(col, row, 0);
-        if (i == 15) {
-            VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
-        } else if (i == 14) {
-            VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
-        } else {
-            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-        }
-        VESA::me().print(names[i]).print("= ");
-        VESA::me().print(OS::context[i], 16, true);
-        VESA::me().print(" "); // separates the values on the serial port
-    }
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-    VESA::me().setpos(54, 16, 54);
-    VESA::me().print("bluescreen SP:");
-    VESA::me().setpos(54, 17, 54);
-    VESA::me().print("see old SP");
-
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-    VESA::me().setpos(0, 25, 0);
-    VESA::me().print("DISPLAY MEMORY:  ");
-    VESA::me().print(mem + 0x60 + addrOff, 16, true);
-    VESA::me().print(" till ");
-    VESA::me().print(mem - 0x60 + addrOff, 16, true);
-    VESA::me().print(base == 16 ? " as hex\n" : " as integer\n");
-
-    /*
-     * Three columns of memory around the old stack pointer:
-     * 3 columns x 16 rows x 4 bytes = 192 bytes.
-     */
-    for (int row = 0; row < 16; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            const uint32_t address =
-                mem + 0x60 + addrOff - ((col * 16) + row) * 4;
-            VESA::me().setpos(col * 27, 27 + row, col * 27);
-            dumpCell(address, sp, pc, lr, code);
-        }
-    }
-
-    VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
-    VESA::me().setpos(0, 45, 0);
-    VESA::me().print("yellow: old SP   blue: pc   red: fault addr   gray: lr");
-    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
-}
-
-} // namespace
-
-extern "C" bool bluescreen(unsigned long type, unsigned long code,
-    unsigned long status)
-{
-    /* Interrupts stay off: this is the end of the road. */
-    __asm__ volatile("cpsid i" ::: "memory");
-
-    if (inBluescreen) {
-        /*
-         * Nested fault: no drawing, no recursion. The abort vector has
-         * already reset the exception stack, so only a minimal message
-         * on the serial port and a halt.
-         */
-        if (OS::serial != nullptr) {
-            OS::serial->write("\nNESTED FAULT - halting the system\n");
-        }
-        for (;;) {
-            __asm__ volatile("wfi" ::: "memory");
-        }
-    }
-    inBluescreen = true;
-
-    const uint32_t sp = reinterpret_cast<uint32_t>(OS::context);
-    mem = sp;
-    base = 16;
-    addrOff = 0;
-
-    /* summary on the serial port (the screen shows the details) */
-    OS::serial->write("\nBLUE SCREEN: ");
-    OS::serial->write(typeName(type));
-    OS::serial->write(" code=");
-    hex(code);
-    OS::serial->write(" status=");
-    hex(status);
-    OS::serial->write("\n");
+    int64_t addr;
+    int addrOff = 0;
+    int i;
+    int base = 16;
+    bool interacting = true;
 
     for (;;) {
-        drawScreen(type, code, status);
+        VESA::me().offset(VESA::me()._yres, false);
+        VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        VESA::me().clear(VESA::RGB::blue);
+        
+        VESA::me().setpos(27, 6, 27);
+        for (i=0; i<10; ++i) {
+            if(i==8) VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
+            VESA::me().print("x").print((long)i).print(": ").print((long)(os_regs[i]), base).print("\n");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        }
+        VESA::me().setpos(51, 1, 51);
+        for (i=10; i<29; ++i) {
+            VESA::me().print("x").print((long)i).print(": ").print((long)(os_regs[i]), base);
+            VESA::me().setpos(51, i-8, 51);
+        }
+        VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
+        VESA::me().print(" FP: ").print(os_regs[29]).print("\n");
+        VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::gray);
+        VESA::me().print(" LR: ").print(os_regs[30]).print("\n");
+        VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        
+        VESA::me().setpos(0, 0, 0);
+        VESA::me().print("OS EXCEPTION\n");
 
+        unsigned long esr  = os_regs[34];
+        unsigned long spsr = os_regs[33];
+        
+        switch (esr>>26) {
+            case 0b000000: VESA::me().print("total unknown"); break;
+            case 0b000001: VESA::me().print("Trapped WFI/WFE"); break;
+            case 0b000111: VESA::me().print("Trapped access to SIMD/FP"); break;
+            case 0b001000: VESA::me().print("Trapped VMRS access"); break;
+            case 0b001110: VESA::me().print("Illegal execution state"); break;
+
+            case 0b010001: VESA::me().print("SVC instuction execution in 32bit"); break;
+            case 0b010101: 
+                VESA::me().print("EL1 Supervisor CALL #")
+                    .print((unsigned long long) (esr & 0x0000FFFF), 10)
+                    .print(" (without service routine?)");
+                break;
+            case 0b010010: VESA::me().print("HVC instuction execution in 32bit"); break;
+            case 0b010110:
+                VESA::me().print("EL2 Hypervisor CALL #")
+                    .print((unsigned long long) (esr & 0x0000FFFF), 10)
+                    .print(" (without service routine?)");
+                break;
+            case 0b010011: VESA::me().print("SMC instuction execution in 32bit"); break;
+            case 0b010111: VESA::me().print("SMC instuction execution in 64bit"); break;
+
+            case 0b011000: VESA::me().print("Trapped msr, mrs or System instruction execution"); break;
+            case 0b011111: VESA::me().print("Implementation defined exception to EL3"); break;
+            
+            case 0b100000: VESA::me().print("Instruction abort from lower EL"); break;
+            case 0b100001: VESA::me().print("Instruction abort from same EL"); break;
+
+            case 0b100010: VESA::me().print("PC alignment fault"); break;
+            case 0b100110: VESA::me().print("SP alignment fault"); break;
+
+            case 0b100100:
+            case 0b100101:
+                switch((esr>>2) & 0x3) {
+                    case 0: VESA::me().print("Data abort. Address size fault"); break;
+                    case 1: VESA::me().print("Data abort. Translation fault"); break;
+                    case 2: VESA::me().print("Data abort. Access flag fault"); break;
+                    case 3: VESA::me().print("Data abort. Permission fault"); break;
+                }
+                switch (esr & 0x3) {
+                    case 0: VESA::me().print(" at level 0"); break;
+                    case 1: VESA::me().print(" at level 1"); break;
+                    case 2: VESA::me().print(" at level 2"); break;
+                    case 3: VESA::me().print(" at level 3"); break;
+                }
+                break;
+            
+            case 0b101000: VESA::me().print("Trapped floating point exception 32bit"); break;
+            case 0b101100: VESA::me().print("Trapped floating point exception 64bit"); break;
+            case 0b101111: VESA::me().print("SError interrupt"); break;
+            
+            case 0b110000: VESA::me().print("Breakpoint exception from lower EL"); break;
+            case 0b110001: VESA::me().print("Breakpoint exception from same EL"); break;
+            case 0b110010: VESA::me().print("Software Step exception from lower EL"); break;
+            case 0b110011: VESA::me().print("Software Step exception from same EL"); break;
+            case 0b110100: VESA::me().print("Watchpoint exception from lower EL"); break;
+            case 0b110101: VESA::me().print("Watchpoint exception from same EL"); break;
+            case 0b111000: VESA::me().print("BKPT instruction exception 32bit"); break;
+            case 0b111100: 
+                VESA::me().print("BRK instruction exception 64bit #")
+                    .print((unsigned long long) (esr & 0x0000FFFF), 10);
+                break;
+
+        }
+        VESA::me().print("\n\n");
+        
+        if (type == Dispatcher::TYPES::FIQ) {
+            VESA::me().print("type:           FIQ, SPI=").print(spi,10).print("\n");
+        } else if (type == Dispatcher::TYPES::IRQ) {
+            VESA::me().print("type:           IRQ, SPI=").print(spi,10).print("\n");
+        } else if (type == Dispatcher::TYPES::SERROR) {
+            VESA::me().print("type:           SError (asynchronous)\n");
+        } else if (type == Dispatcher::TYPES::DEBUG) {
+            VESA::me().print("type:           DEBUG (synchronous)\n");
+        }
+        VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
+        VESA::me().print("fault addr.:    ").print(os_regs[35]).print("\n");
+        VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
+        VESA::me().print("instr. addr.:   ").print(os_regs[32]).print("\n");
+        VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        VESA::me().print("syndrom:        ").print(esr).print("\n");
+        VESA::me().print("SPSR:           ").print(spsr).print("\n");
+        VESA::me().print("system control: ").print(os_regs[36]).print("\n");
+        VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
+        VESA::me().print("old SP:         ").print(sp).print("\n");
+        VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        VESA::me().print("Bluescreen SP:  ").print(os_regs[37]).print("\n");
+        
+        VESA::me().print("\n\n\n\n\n\nSAVED PROGRAM STATUS DETAILS\n\n");
+        
+        VESA::me().print("Flags:               ");
+        if ((spsr>>31) == 1) VESA::me().print("N ");
+        if ((spsr>>30)%2 == 1) VESA::me().print("Z ");
+        if ((spsr>>29)%2 == 1) VESA::me().print("C ");
+        if ((spsr>>28)%2 == 1) VESA::me().print("oVerflow ");
+        if ((spsr>>21)%2 == 1) VESA::me().print("Step ");
+        if ((spsr>>20)%2 == 1) VESA::me().print("ILL");
+        
+        VESA::me().print("\nDAIF mask:           ");
+        if ((spsr>>9)%2 == 1) VESA::me().print("1"); else VESA::me().print("o");
+        if ((spsr>>8)%2 == 1) VESA::me().print("1"); else VESA::me().print("o");
+        if ((spsr>>7)%2 == 1) VESA::me().print("1"); else VESA::me().print("o");
+        if ((spsr>>6)%2 == 1) VESA::me().print("1"); else VESA::me().print("o");
+        VESA::me().print("\nExecution state was: ");
+        if ((spsr>>4)%2 == 1) VESA::me().print("32bit\n"); else VESA::me().print("64bit\n");
+        VESA::me().print("Execution level was: ");
+        switch ((spsr>>2) & 0x3) {
+            case 0: VESA::me().print("EL0"); break;
+            case 1: VESA::me().print("EL1"); break;
+            case 2: VESA::me().print("EL2"); break;
+            case 3: VESA::me().print("EL3"); break;
+        }
+        if (spsr%2 == 1) VESA::me().print("h (using SP from ELn)\n\n"); else VESA::me().print("t (using the USER level SP)\n\n");
+
+        VESA::me().print("DISPLAY MEMORY:      ")
+            .print(mem - 0x180 + addrOff)
+            .print(" till ")
+            .print(mem + 0x180 + addrOff);
+        
+        uint64_t spCutted = mem + addrOff;
+        if (spCutted >= 0x1000000) {
+            spCutted = spCutted >> 16;
+            spCutted = spCutted << 16;
+            spCutted = mem - spCutted;
+        }
+        if (base == 16) {
+            VESA::me().print(" as hex");
+        } else if (base == 0) {
+            VESA::me().print(" as double");
+        } else {
+            VESA::me().print(" as integer");
+        }
+        
+        VESA::me().setpos(0, 27, 0);
+        for (addr = - 0x180; addr < - 0x80; addr += 0x8) {
+            unsigned long long content = *((unsigned long long *)(mem - addr + addrOff));
+            if ((mem - addr + addrOff) == os_regs[29]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
+            } else if ((mem - addr + addrOff) == sp) {
+                VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
+            }
+            VESA::me().print(
+                (spCutted - addr) & DISPLAYADDRMASK,
+                16,
+                true
+            ).print(":");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+            
+            if (content == os_regs[35]) {
+                VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
+            } else if (content == os_regs[32]) {
+                VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
+            } else if (content == os_regs[30]) {
+                VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::gray);
+            } else if (content == os_regs[8]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
+            }
+            VESA::me().print((long)content, base, true).print("\n");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        }
+        VESA::me().setpos(27, 27, 27);
+        for (addr = - 0x80; addr < 0x80; addr += 0x8) {
+            unsigned long long content = *((unsigned long long *)(mem - addr + addrOff));
+            if ((mem - addr + addrOff) == os_regs[29]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
+            } else if ((mem - addr + addrOff) == sp) {
+                VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
+            }
+            VESA::me().print(
+                (spCutted - addr) & DISPLAYADDRMASK,
+                16,
+                true
+            ).print(":");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+
+            if (content == os_regs[35]) {
+                VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
+            } else if (content == os_regs[32]) {
+                VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
+            } else if (content == os_regs[30]) {
+                VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::gray);
+            } else if (content == os_regs[8]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
+            }
+            VESA::me().print((long)content, base, true).print("\n");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        }
+        VESA::me().setpos(54, 27, 54);
+        i=1;
+        for (addr = 0x80; addr < 0x180; addr += 0x8) {
+            unsigned long long content = *((unsigned long long *)(mem - addr + addrOff));
+            if ((mem - addr + addrOff) == os_regs[29]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::yellow);
+            } else if ((mem - addr + addrOff) == sp) {
+                VESA::me().setColor(VESA::RGB::sun, VESA::RGB::brown);
+            }
+            VESA::me().print(
+                (spCutted - addr) & DISPLAYADDRMASK,
+                16,
+                true
+            ).print(":");
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+
+            if (content == os_regs[35]) {
+                VESA::me().setColor(VESA::RGB::lightred, VESA::RGB::black);
+            } else if (content == os_regs[32]) {
+                VESA::me().setColor(VESA::RGB::lightgreen, VESA::RGB::black);
+            } else if (content == os_regs[30]) {
+                VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::gray);
+            } else if (content == os_regs[8]) {
+                VESA::me().setColor(VESA::RGB::black, VESA::RGB::lightblue);
+            }
+            VESA::me().print((long)content, base, true);
+            VESA::me().setpos(54, 27+(i++));
+            VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+        }
+
+        /// Interaction --------------------------------
         OS::serial->write(
             "DEBUG:\n"
-            "- MEM addr [-/b/B/1]=back or [+/f/F/2]=forward\n"
-            "  (0x80, 0x1_0000, 0x10_0000, 0x100_0000)\n"
-            "- display as [h]ex or [i]nteger\n"
-            "- display [s]tack\n"
-            "- [n]ext instr. (skip the faulting one) or [q]uit\n"
-            "- [r]eset, power [o]ff, [p]s or next [t]hread switch\n");
-
+            "- MEM addr [-/b/B/1]=back or [+/f/F/2]=forward (0x80, 0x1_0000, 0x10_0000, 0x100_0000)\n"
+            "- display as [d]ouble, [h]ex, [i]nteger\n"
+            "- display [s]tack\n- do [n]ext instr. (on break) or [q]uit to syndrom address\n"
+            "- [r]eset, power [o]ff, [p]s or next [t]hread switch.\n"        
+        );
+        VESA::me().setpos(0, 12, 0);
         interacting = true;
         while (interacting) {
+            OS::serial->loadOutputFifo();
             if (OS::serial->readReady()) {
-                const unsigned char ch = OS::serial->read();
-
+                unsigned char ch = OS::serial->read();
                 if (ch == 'h') {
-                    OS::serial->write("hex\n");
+                    OS::serial->write("hex\n\r");
                     base = 16;
                     interacting = false;
                 } else if (ch == 'i') {
-                    OS::serial->write("integer\n");
+                    OS::serial->write("integer\n\r");
                     base = 10;
                     interacting = false;
+                } else if (ch == 'd') {
+                    OS::serial->write("double\n\r");
+                    base = 0;
+                    interacting = false;
                 } else if (ch == '-') {
-                    OS::serial->write("display memory -128 Byte\n");
+                    OS::serial->write("display memory -128 Byte\n\r");
                     addrOff -= 0x80;
                     interacting = false;
                 } else if (ch == '+') {
-                    OS::serial->write("display memory +128 Byte\n");
+                    OS::serial->write("display memory +128 Byte\n\r");
                     addrOff += 0x80;
                     interacting = false;
                 } else if (ch == 'b') {
-                    OS::serial->write("display memory -64k Byte\n");
+                    OS::serial->write("display memory -64k Byte\n\r");
                     addrOff -= 0x10000;
                     interacting = false;
                 } else if (ch == 'f') {
-                    OS::serial->write("display memory +64k Byte\n");
+                    OS::serial->write("display memory +64k Byte\n\r");
                     addrOff += 0x10000;
                     interacting = false;
                 } else if (ch == 'B') {
-                    OS::serial->write("display memory -1MB\n");
+                    OS::serial->write("display memory -1MB\n\r");
                     addrOff -= 0x100000;
                     interacting = false;
                 } else if (ch == 'F') {
-                    OS::serial->write("display memory +1MB\n");
+                    OS::serial->write("display memory +1MB\n\r");
                     addrOff += 0x100000;
                     interacting = false;
                 } else if (ch == '1') {
-                    OS::serial->write("display memory -16MB\n");
+                    OS::serial->write("display memory -16MB\n\r");
                     addrOff -= 0x1000000;
                     interacting = false;
                 } else if (ch == '2') {
-                    OS::serial->write("display memory +16MB\n");
+                    OS::serial->write("display memory +16MB\n\r");
                     addrOff += 0x1000000;
                     interacting = false;
                 } else if (ch == 's') {
-                    OS::serial->write("display memory of old SP\n");
+                    OS::serial->write("display memory of old SP\n\r");
                     addrOff = 0;
                     mem = sp;
                     interacting = false;
                 } else if (ch == 'n') {
-                    OS::serial->write("next instruction\n");
-                    if (type == Bluescreen::PREFETCH_ABORT
-                        || type == Bluescreen::DATA_ABORT) {
-                        /* LR points behind the faulting instruction */
-                        OS::context[14] -= 4;
-                        restoreAlignmentCheck();
-                    }
+                    OS::serial->write("next: syndrom address +4Byte\n\r");
+                    os_regs[32] += 4;
                     VESA::me().offset(-1 * VESA::me()._yres, false);
-                    inBluescreen = false;
-                    return true;
+                    return;
                 } else if (ch == 'q') {
-                    OS::serial->write("quit to syndrom address\n");
-                    if (type == Bluescreen::PREFETCH_ABORT
-                        || type == Bluescreen::DATA_ABORT) {
-                        /*
-                         * LR points 8 bytes behind the faulting
-                         * instruction, so -4 resumes at the instruction
-                         * directly after it (the alignment check that
-                         * "fault" switched on is switched off again).
-                         */
-                        OS::context[14] -= 4;
-                        restoreAlignmentCheck();
-                    }
+                    OS::serial->write("jump to syndrom address\n\r");
                     VESA::me().offset(-1 * VESA::me()._yres, false);
-                    inBluescreen = false;
-                    return true;
+                    return;
+                    
                 } else if (ch == 'r') {
-                    OS::serial->write("reset\n");
+                    OS::serial->write("reset\n\r");
+                    VESA::me().print("reset\n");
                     Power::reset();
+                    
                 } else if (ch == 'o') {
-                    OS::serial->write("power off\n");
+                    OS::serial->write("power off\n\r");
+                    VESA::me().print("power off\n");
                     Power::poweroff();
+                    
                 } else if (ch == 'p') {
-                    OS::serial->write("process snapshot\n");
+                    OS::serial->write("process snapshot\n\r");
                     Scheduler::dump();
+                    
                 } else if (ch == 't') {
-                    OS::serial->write("next and thread switch\n");
-                    if (type == Bluescreen::PREFETCH_ABORT
-                        || type == Bluescreen::DATA_ABORT) {
-                        OS::context[14] -= 4;
-                    }
+                    OS::serial->write("next and thread switch\n\r");
+                    os_regs[32] += 4;
                     Scheduler::switchover();
                     VESA::me().offset(-1 * VESA::me()._yres, false);
-                    inBluescreen = false;
-                    return true;
+                    return;
                 }
             }
         }

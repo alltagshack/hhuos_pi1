@@ -1,132 +1,136 @@
-#pragma once
+#ifndef __Queue_include__
+#define __Queue_include__ 1
 
-/*
- * Queue (ported from the Pi4 project).
- * A circular singly linked list optimized for FIFO use.
+/**
+ * Queue.
+ * This is a linked list optimized for FIFO.
  */
-template <class T>
+template<class T>
 class Queue {
 public:
-    Queue()
-    {
+
+private:
+    /**
+     * Queue Node.
+     * store your value reference inside a queue node.
+     */
+    struct Node {
+        Node * _next;
+        T * _value;
+        Node () {
+            // dummy
+        }
+        Node (T * val) {
+            _value = val;
+        }
+        void set (T * val) {
+            _value = val;
+        }
+    };
+    
+    Node * _first;
+    Node * _last;
+    
+    unsigned long _size;
+
+public:
+    Queue () {
         _first = nullptr;
         _last = nullptr;
         _size = 0;
     }
 
-    /// Add an element at the end.
-    Queue& push(T* thing)
-    {
-        Node* node = new Node(thing);
-
+    /**
+     * push into.
+     * add a node to the end.
+     */
+    Queue & push (T * thing) {
+        Node * n = new Node(thing);
+        
         if (_size == 0) {
-            _last = node;
-            _first = node;
-            node->_next = node;
+            _last = n;
+            _first = n;
+            n->_next = n;
         } else {
-            node->_next = _last->_next;
-            _last->_next = node;
-            _last = node;
+            n->_next = _last->_next;
+            _last->_next = n;
+            _last = n;
         }
         ++_size;
         return *this;
     }
 
-    /// Remove and return the first element.
-    T* pop()
-    {
-        Node* node = _first;
-        T* value = node->_value;
-
-        if (_size == 1) {
-            _first = nullptr;
-            _last = nullptr;
-        } else {
-            _last->_next = _first->_next;
-            _first = _first->_next;
-        }
-
-        delete node;
-        --_size;
-        return value;
-    }
-
-    /// Move the first element to the end and return it.
-    T* warp()
-    {
-        Node* node = _first;
-        T* value = _first->_value;
-
-        if (_size == 1) {
-            return value;
-        }
-
+    /** pop out.
+     * Get value from first Node and delete it.
+     * @return pointer to the value
+     */
+    T * pop () {
+        T * val = _first->_value;
         _last->_next = _first->_next;
+        delete _first;
         _first = _last->_next;
-
-        node->_value = value;
-        node->_next = _last->_next;
-        _last->_next = node;
-        _last = node;
-
-        return value;
-    }
-
-    /// First element without removing it.
-    T* first()
-    {
-        return _first->_value;
-    }
-
-    /// Last element without removing it.
-    T* last()
-    {
-        return _last->_value;
+        --_size;
+        return val;
     }
 
     /**
-     * Value at the given position without changing the order.
-     * index 0 is the first element, nullptr if it is out of range.
-     *
-     * The scheduler searches with this instead of warp(): a search
-     * that warps rotates the round robin order, and a join loop that
-     * calls exists() on every turn pushes its own threads behind the
-     * point where switchover() would pick them - they never run again.
+     * pop last.
+     * It warps though the Queue and sets the last Node to the first.
+     * Finaly it pops (removes) this node.
+     * @return pointer to the last value
      */
-    T* at(unsigned long index) const
-    {
-        const Node* node = _first;
-        for (unsigned long i = 0; i < index && node != nullptr; ++i) {
-            node = node->_next;
-        }
-        return node == nullptr ? nullptr : node->_value;
+    T * popLast () {
+        for (unsigned long i=0; i<_size-1; ++i) warp();
+        return pop();
     }
 
-    unsigned long& size()
-    {
+    /**
+     * Walk through.
+     * Get the first Node value and set it to the end of the Queue.
+     * @return the first node value (which is now at the last node)
+     */
+    T * warp () {
+        Node * n = _first;
+        
+        T * val = _first->_value;
+        _last->_next = _first->_next;
+        _first = _last->_next;
+        
+        n->_value = val;
+        if (_size == 1) {
+            _last = n;
+            _first = n;
+            n->_next = n;
+        } else {
+            n->_next = _last->_next;
+            _last->_next = n;
+            _last = n;
+        }
+        
+        return val;
+    }
+
+    /**
+     * get the first Node value without delete
+     */
+    T * first () {
+        return _first->_value;
+    }
+
+    /**
+     * get the last Node value without delete
+     */
+    T * last () {
+        return _last->_value;
+    }
+
+    unsigned long & size () {
         return _size;
     }
 
-    bool isEmpty()
-    {
-        return _size == 0;
+    bool isEmpty () {
+        return (_size == 0);
     }
-
-private:
-    struct Node {
-        Node* _next;
-        T* _value;
-
-        Node() = default;
-
-        explicit Node(T* value)
-            : _next(nullptr)
-            , _value(value)
-        {
-        }
-    };
-
-    Node* _first;
-    Node* _last;
-    unsigned long _size;
 };
+
+#endif

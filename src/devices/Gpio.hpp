@@ -35,9 +35,9 @@ namespace Gpio {
     };
 
     enum PULL {
-        NONE = 0,  ///< hardware encoding: 00 = off
-        DOWN = 1,  ///< hardware encoding: 01 = pull-down
-        UP = 2     ///< hardware encoding: 10 = pull-up
+        NONE = 0,
+        UP = 1,
+        DOWN = 2
     };
 
     /// @todo this should be private ---------------------------
