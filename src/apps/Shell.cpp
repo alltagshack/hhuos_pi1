@@ -13,7 +13,6 @@
 #include "exceptions/Dispatcher.hpp"
 #include "exceptions/Calls.hpp" // breakpoint() and "syscalls"
 #include "libs/CharTool.hpp"
-#include "libs/SimpleThread.hpp"
 #include "libs/Graphics.hpp"
 
 #include "devices/PIT.hpp"
@@ -27,18 +26,6 @@
 #include "libs/fonts/Font_8x8.hpp"
 #include "libs/fonts/Font_acorn_8x8.hpp"
 #include "libs/fonts/Font_sun_12x22.hpp"
-
-#include "apps/ClockApp.hpp"
-#include "apps/VClockApp.hpp"
-#include "apps/AntApp.hpp"
-#include "apps/WormApp.hpp"
-#include "apps/GlowFontApp.hpp"
-#include "apps/TurmiteApp.hpp"
-#include "apps/RotEncoderApp.hpp"
-
-#include "apps/CoCountApp.hpp"
-#include "apps/SemCountApp.hpp"
-#include "apps/BufferedFactoryApp.hpp"
 
 void Shell::clean () {
     _line[0] = '\0';
@@ -86,49 +73,33 @@ bool Shell::tryExecute () {
         VESA::me().setpos(0, 0, 0);
         
         VESA::me().print(
-            "ramdisk 1835008 set address of ramdisk to 0x1c0000\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
-            "mem             info about the heap\n\n"
+            "mem             info about the heap\n"
+            "ramdisk 1835008 set address of ramdisk to 0x1c0000\n\n"
         );
         VESA::me().print(
+            "cls,clr         clear screen (+ set cursor on top left)\n"
+            "vesa x          set 5 screen sizes 0-4 (320x240 - 1920x1080)\n"
+            "font x          set one of 4 fonts (0-3)\n"
+            "graph           example using lines, boxes, alpha values\n"
+            "scrollup        improvement/test virtual screensize\n\n"
+        );
+        VESA::me().print(
+            "ps              show process information\n"
+            "kill x          kill Thread id x\n"
+            "call x          improvement/test to system calls as software interrupt\n"
+            "break           test bluescreen and breakpoint\n"
+            "fault           test bluescreen and memory access fault\n\n"
+        );
+        VESA::me().print(
+            "halt,reset,off  change system state\n"
+            "rev             print board revision number\n"
+            "rate            print ARM clockrate in MHz\n"
+            "temp            print CPU temperature\n"
             "time 130912     set systime to 13:09 and 12sec\n"
-            "rotenc          start rotation encoder App\n"
-            "clock           start a clock App in the upper right on display\n"
-            "vclock          start a vector based clock App\n\n"
-        );
-        VESA::me().print(
-            "cls,clr        clear screen (+ set cursor on top left)\n"
-            "vesa x         set 5 screen sizes 0-4 (320x240 - 1920x1080)\n"
-            "font x         set one of 4 fonts (0-3)\n"
-            "graph          example using lines, boxes, alpha values\n"
-            "glow text      example App to display big text\n"
-        );
-        VESA::me().print(
-            "ant            langstons ant app\n"
-            "worm           pixel eating graphic app\n"
-            "turmite        turning friendly graphic app\n"
-            "double -123.45 using float operation. E.g. the -123.45 is doubled!\n"
-            "scrollup       improvement/test virtual screensize\n\n"
-        );
-        VESA::me().print(
-            "coco           3 cooperative counting test-app\n"
-            "semco          3 preemptive counting via semaphore test-app\n"
-            "factory        test slow semaphores with a bounded buffer\n"
-            "ps             show process information\n"
-            "kill x         kill Thread id x\n\n"
-        );
-        VESA::me().print(
-            "call x         improvement/test to system calls as software interrupt\n"
-            "break          test bluescreen and breakpoint\n"
-            "fault          test bluescreen and memory access fault\n\n"
-        );
-        VESA::me().print(
-            "halt,reset,off = change system state\n"
-            "rev            print board revision number\n"
-            "rate           print ARM clockrate in MHz\n"
-            "temp           print CPU temperature\n"
-            "ticks          measure the scheduler tick rate (1 second)\n\n"
+            "ticks           measure the scheduler tick rate (1 second)\n"
+            "double -123.45  float operation test, doubles the value\n\n"
         );
     } else if (CharTool::startsWith(_line, "ramdisk ")) {
         OS::ramdiskAddr = CharTool::strToInt(&(_line[8]));
@@ -139,9 +110,7 @@ bool Shell::tryExecute () {
         dummy[0] = 12;
         
     } else if (CharTool::equal(_line, "mem")) {
-        Scheduler::add(new SimpleThread<int>(0, [](int &) {
-            OS::mm->dump();
-        }));
+        OS::mm->dump();
         
     } else if (CharTool::startsWith(_line, "del ")) {
         int sz = CharTool::strToInt(&(_line[4]));
@@ -155,11 +124,6 @@ bool Shell::tryExecute () {
         int ss = (sz - HH*10000 - MM*100);
         OS::systime = (HH*3600 + MM*60 + ss)*100;
 
-    } else if (CharTool::equal(_line, "clock")) {
-        Scheduler::add(new ClockApp());
-    } else if (CharTool::equal(_line, "vclock")) {
-        Scheduler::add(new VClockApp());
-        
     } else if (CharTool::equal(_line, "clr")) {
         VESA::me().clear();
         VESA::me().setpos(0, 0, 0);
@@ -180,33 +144,13 @@ bool Shell::tryExecute () {
         Calls::calling(Calls::ID::PS_DUMP);
         
     } else if (CharTool::startsWith(_line, "kill ")) {
-        int sz = CharTool::strToInt(&(_line[5]));
-        SimpleThread<int> * simpleThread;
-        simpleThread = new SimpleThread<int>(sz, [](int & para) {
-            Scheduler::kill(para);
-        });
-        Scheduler::add(simpleThread);
+        Scheduler::kill(
+            static_cast<unsigned long>(CharTool::strToInt(&(_line[5]))));
 
     } else if (CharTool::startsWith(_line, "double ")) {
-        SimpleThread<char *> * simpleThread;
-        simpleThread = new SimpleThread<char *>(
-            &(_line[7]),
-            [](char * & para
-        ) {
-            double dbl = CharTool::strToDouble(para);
-            dbl *= 2.0;
-            VESA::me().dblOut(dbl, 8).print("\n");
-        });
-        Scheduler::add(simpleThread);
-
-    } else if (CharTool::equal(_line, "coco")) {
-        CoCountApp * coco = new CoCountApp();
-        Scheduler::add(coco);
-    } else if (CharTool::equal(_line, "semco")) {
-        SemCountApp * semco = new SemCountApp();
-        Scheduler::add(semco);
-    } else if (CharTool::equal(_line, "factory")) {
-        Scheduler::add(new BufferedFactoryApp());
+        double dbl = CharTool::strToDouble(&(_line[7]));
+        dbl *= 2.0;
+        VESA::me().dblOut(dbl, 8).print("\n");
 
     } else if (CharTool::equal(_line, "font 0")) {
         _font.set(fontdata_4x6, 4, 6);
@@ -230,21 +174,6 @@ bool Shell::tryExecute () {
         VESA::me().circle(400,300, 40, RGB_24(0,255,255), RGB_32(0,255,0,100));
         VESA::me().line(5,200, 55,260, VESA::RGB::pink);
 
-    } else if (CharTool::equal(_line, "rotenc")) {
-        Scheduler::add(new RotEncoderApp());
-        
-    } else if (CharTool::equal(_line, "ant")) {
-        Scheduler::add(new AntApp());
-        
-    } else if (CharTool::equal(_line, "worm")) {
-        Scheduler::add(new WormApp());
-        
-    } else if (CharTool::equal(_line, "turmite")) {
-        Scheduler::add(new TurmiteApp());
-        
-    } else if (CharTool::startsWith(_line, "glow ")) {
-        Scheduler::add(new GlowFontApp(&(_line[5])));
-        
     } else if (CharTool::equal(_line, "scrollup")) {
         VESA::me().offset(_font.height());
         
@@ -301,13 +230,9 @@ bool Shell::tryExecute () {
             .print("\n");
 
     } else if (CharTool::equal(_line, "rate")) {
-        SimpleThread<int> * simpleThread;
-        simpleThread = new SimpleThread<int>(0, [](int &) {
-            VESA::me().print("ARM clock rate: ")
-                .print((long)Clocks::getMessured(Clocks::Device::ARM)/1000000, 10)
-                .print(" MHz\n");
-        });
-        Scheduler::add(simpleThread);
+        VESA::me().print("ARM clock rate: ")
+            .print((long)Clocks::getMessured(Clocks::Device::ARM)/1000000, 10)
+            .print(" MHz\n");
         
     } else if (CharTool::equal(_line, "temp")) {
         

@@ -19,7 +19,6 @@
 #include "libs/CharTool.hpp"
 
 #include "apps/Shell.hpp"
-#include "apps/ClockApp.hpp"
 #include "apps/Interact.hpp"
 
 /* Provided by the linker script. */
@@ -55,14 +54,11 @@ extern "C" void kernel_main() {
     // create some Threads for the Scheduler
     OS::shell = new Shell();
     Interact * key = new Interact();
-    ClockApp * clk = new ClockApp();
 
     // add the shell to execute some commands
     Scheduler::add(OS::shell);
     // add the interactive Thread, which feeds the shell with key input (serial)
     Scheduler::add(key);
-    // add a small digital clock app to the still not running Scheduler
-    Scheduler::add(clk);
 
     // welcome ------------------------------------------------
     const uint32_t kernelSize =
