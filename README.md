@@ -232,7 +232,41 @@ call, break, fault  system call / bluescreen tests
 
 See `PLAN.md` for the milestone plan.
 
+## C64 ROM images
+
+The build needs the three original ROM images in `roms/`:
+
+| File | md5 |
+| --- | --- |
+| `basic-901226-01.bin` | `57af4ae21d4b705c2991d98ed5c1f7b8` |
+| `kernal-906145-02.bin` (Japanese revision) | `479553fd53346ec84054f0b1c6237397` |
+| `chargen-906143-02.bin` | `cf32a93c0a693ed359a4f483ef6db53d` |
+
+They are copyrighted and never enter the repository: only
+`roms/.gitkeep` and `roms/README.md` are tracked, the history contains
+no ROM bytes, and no committed file embeds them. The Makefile wraps the
+images with `objcopy -I binary` into data objects for the kernel, so
+their bytes only ever exist in the local, gitignored build artifacts
+`kernel.elf` and `sdcard/kernel.img`. The host tests load the images at
+run time and report `SKIP` when they are missing.
+
+`roms/README.md` says where the images come from, why the exact KERNAL
+revision matters (startup colours and the `36863 BASIC BYTES FREE`
+count) and how to verify the md5 sums. `make` fails with a short hint
+when a file is missing.
+
 ## License
 
-The C64 ROMs and PRG files in `roms/` and `prg/` are
-copyrighted and are not part of the repository.
+The code in this repository is released into the public domain
+(`LICENSE`, The Unlicense). Not covered by it:
+
+- **C64 ROM images** (`roms/`) and **PRG files** (`prg/`): copyright
+  Commodore/Cloanto, supplied by the user, never committed.
+- `src/libs/CharTool.cpp` contains `doubleToStr()` derived from the
+  Arduino `Print::printFloat()` by David A. Mellis, licensed under
+  LGPL 2.1; the file keeps its original license header.
+
+The project builds on the three code bases listed under "Related
+projects": dd-OS and pi4-irq-SystemTimer are Unlicense like this
+repository, the Arduino-C64-Emulator (GPLv3) was used as a reference
+for the 6510 instruction set and the C64 memory map.

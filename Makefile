@@ -27,8 +27,8 @@ LDLIBS    := -lgcc
 # C64 ROM images, linked into the kernel as data objects. They are
 # copyrighted and not part of the repository, so they must exist in
 # roms/ before the build.
-ROMS      := roms/basic-901226-01.bin roms/kernal-906145-02.bin \
-             roms/chargen-906143-02.bin
+ROMS      := roms/basic.bin roms/kernal.bin \
+             roms/chargen.bin
 ROMOBJ    := $(addsuffix .o,$(ROMS))
 
 SRC_CXX   := $(shell find src -name '*.cpp')
@@ -68,10 +68,28 @@ kernel.elf: $(OBJ)
 
 # objcopy -I binary takes the symbol names from the file name, every
 # character that is not a letter or a digit becomes an underscore:
-# _binary_roms_kernal_906145_02_bin_start ... _end
+# _binary_roms_kernal_bin_start ... _end
 %.bin.o: %.bin
 	$(CROSS)objcopy -I binary -O elf32-littlearm -B arm \
 	  --rename-section .data=.rodata,alloc,load,readonly,data,contents $< $@
+
+# Declare the images as explicit targets. Without this make treats
+# them as intermediate files of the %.bin.o rule, silently skips a
+# missing one and links the old objects instead of reporting it.
+# The declaration has no recipe: a missing image falls through to the
+# %.bin rule below. It must stay behind "all", otherwise it becomes
+# the default goal of make.
+$(ROMS):
+
+# A missing ROM image must not fail with make's "No rule to make
+# target" but with the explanation in roms/README.md. An existing
+# image has no prerequisites and is therefore always up to date, so
+# this pattern rule only fires when the file is really absent.
+%.bin:
+	@echo "error: C64 ROM image '$@' is missing." >&2
+	@echo "The ROMs are copyrighted and not part of this repository." >&2
+	@echo "See roms/README.md for names, md5 sums and sources." >&2
+	@false
 
 # Boot the freshly built kernel in QEMU. A window shows the framebuffer
 # (text colors, graphic apps, clock), the serial console is attached to
@@ -85,7 +103,7 @@ qemu: kernel.elf
 # instead of the cross toolchain. The golden tests over the KERNAL ROM
 # only run when roms/ contains the image, the synthetic and execution
 # tests always run. As a tool:
-#   tests/dis6502_test dump roms/kernal-906145-02.bin e000 fd50 fd90
+#   tests/dis6502_test dump roms/kernal.bin e000 fd50 fd90
 TESTBIN     := tests/dis6502_test
 TESTSRC     := tests/dis6502_test.cpp src/c64/Dis6502.cpp src/c64/Opcodes.cpp
 CPUTESTBIN  := tests/cpu_test

@@ -11,16 +11,16 @@
  * which wraps the data in _binary_roms_<name>_bin_start/_end.
  */
 extern "C" {
-extern uint8_t _binary_roms_basic_901226_01_bin_start[];
-extern uint8_t _binary_roms_kernal_906145_02_bin_start[];
-extern uint8_t _binary_roms_chargen_906143_02_bin_start[];
+extern uint8_t _binary_roms_basic_bin_start[];
+extern uint8_t _binary_roms_kernal_bin_start[];
+extern uint8_t _binary_roms_chargen_bin_start[];
 }
 
 namespace {
 
-const uint8_t* const BASIC = _binary_roms_basic_901226_01_bin_start;
-const uint8_t* const KERNAL = _binary_roms_kernal_906145_02_bin_start;
-const uint8_t* const CHARGEN = _binary_roms_chargen_906143_02_bin_start;
+const uint8_t* const BASIC = _binary_roms_basic_bin_start;
+const uint8_t* const KERNAL = _binary_roms_kernal_bin_start;
+const uint8_t* const CHARGEN = _binary_roms_chargen_bin_start;
 
 } // namespace
 

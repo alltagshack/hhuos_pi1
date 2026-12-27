@@ -5,6 +5,7 @@ toolchain/*
 # Copyrighted C64 ROMs and PRG files: only the placeholders are tracked
 roms/*
 !roms/.gitkeep
+!roms/README.md
 prg/*
 !prg/.gitkeep
 

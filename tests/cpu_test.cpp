@@ -32,9 +32,9 @@
 #include "c64/Vic.hpp"
 
 extern "C" {
-uint8_t _binary_roms_basic_901226_01_bin_start[8192];
-uint8_t _binary_roms_kernal_906145_02_bin_start[8192];
-uint8_t _binary_roms_chargen_906143_02_bin_start[4096];
+uint8_t _binary_roms_basic_bin_start[8192];
+uint8_t _binary_roms_kernal_bin_start[8192];
+uint8_t _binary_roms_chargen_bin_start[4096];
 }
 
 namespace {
@@ -113,8 +113,8 @@ void histPrint()
 void setVector(uint16_t vec, uint16_t target)
 {
     const unsigned off = static_cast<unsigned>(vec - 0xe000);
-    _binary_roms_kernal_906145_02_bin_start[off] = static_cast<uint8_t>(target);
-    _binary_roms_kernal_906145_02_bin_start[off + 1] =
+    _binary_roms_kernal_bin_start[off] = static_cast<uint8_t>(target);
+    _binary_roms_kernal_bin_start[off + 1] =
         static_cast<uint8_t>(target >> 8);
 }
 
@@ -544,12 +544,12 @@ bool haveRoms = false;
 void loadRoms()
 {
     haveRoms =
-        loadRomFile("roms/basic-901226-01.bin",
-            _binary_roms_basic_901226_01_bin_start, 8192) &&
-        loadRomFile("roms/kernal-906145-02.bin",
-            _binary_roms_kernal_906145_02_bin_start, 8192) &&
-        loadRomFile("roms/chargen-906143-02.bin",
-            _binary_roms_chargen_906143_02_bin_start, 4096);
+        loadRomFile("roms/basic.bin",
+            _binary_roms_basic_bin_start, 8192) &&
+        loadRomFile("roms/kernal.bin",
+            _binary_roms_kernal_bin_start, 8192) &&
+        loadRomFile("roms/chargen.bin",
+            _binary_roms_chargen_bin_start, 4096);
 }
 
 /* The screen codes of "COMMODORE" on line 0 of the boot banner and

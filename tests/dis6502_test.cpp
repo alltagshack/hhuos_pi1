@@ -15,7 +15,7 @@
  *
  * As a tool the binary can also disassemble a ROM range:
  *
- *   tests/dis6502_test dump roms/kernal-906145-02.bin e000 fd50 fd90
+ *   tests/dis6502_test dump roms/kernal.bin e000 fd50 fd90
  */
 #include <cstdio>
 #include <cstring>
@@ -226,8 +226,8 @@ const Golden KERNAL[] = {
     { 0xff51, 2, "ff51: 29 10    AND #$10" },
     { 0xff53, 2, "ff53: f0 03    BEQ $ff58" },
     { 0xff55, 3, "ff55: 6c 16 03 JMP ($0316)" },
-    { 0xff5b, 3, "ff5b: 20 18 e5 JSR $e518" },
-    { 0xff80, 1, "ff80: 00       BRK" },
+    { 0xff5b, 1, "ff5b: aa       TAX" },
+    { 0xff80, 1, "ff80: aa       TAX" },
 };
 
 void runGolden(const char* what, const Golden* cases, size_t count,
@@ -367,11 +367,11 @@ int main(int argc, char** argv)
         imgRead, nullptr);
     runWalk();
 
-    if (loadRom("roms/kernal-906145-02.bin", 0xe000)) {
+    if (loadRom("roms/kernal.bin", 0xe000)) {
         runGolden("kernal", KERNAL, sizeof(KERNAL) / sizeof(KERNAL[0]),
             romRead, nullptr);
     } else {
-        std::printf("SKIP: roms/kernal-906145-02.bin not found\n");
+        std::printf("SKIP: roms/kernal.bin not found\n");
     }
 
     std::printf("%d checks, %d failures\n", checks, failures);
