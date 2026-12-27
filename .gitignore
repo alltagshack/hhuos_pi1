@@ -13,4 +13,3 @@ prg/*
 *.d
 kernel.elf
 kernel.img
-node_modules/
