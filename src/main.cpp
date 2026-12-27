@@ -70,8 +70,7 @@ extern "C" void kernel_main() {
         .print("K KERNEL SIZE\n")
         .print("build " __DATE__ " " __TIME__ "\n")
         .print((OS::mm->unused())/(1024*1014), 10)
-        .print("M BYTES FREE\n")
-        .print("\nREADY.\n");
+        .print("M BYTES FREE\n");
 
     /*
      * Discard everything that arrived while the kernel was booting.

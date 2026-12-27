@@ -1,11 +1,18 @@
 # Pi1 hhuOS C64 - bare-metal build for BCM2835 / ARM1176JZF-S
 
+# No built-in rules: otherwise make tries to link roms/<name>.bin.o back
+# into roms/<name>.bin and reports a circular dependency.
+MAKEFLAGS  += -r
+
 TOOLCHAIN ?= $(CURDIR)/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1
 CROSS     := $(TOOLCHAIN)/bin/arm-none-eabi-
 CXX       := $(CROSS)g++
 OBJCOPY   := $(CROSS)objcopy
 
-ARCH      := -mcpu=arm1176jzf-s -marm -mfloat-abi=soft
+# The kernel runs without the MMU, and there unaligned accesses fault on
+# ARMv6. Without this flag GCC happily merges two 16 bit stores into one
+# 32 bit store at an odd word offset, which ends in a data abort.
+ARCH      := -mcpu=arm1176jzf-s -marm -mfloat-abi=soft -mno-unaligned-access
 INCLUDES  := -Isrc -Isrc/kernel -Isrc/devices
 
 CXXFLAGS  := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra \
@@ -17,10 +24,17 @@ ASFLAGS   := $(ARCH) -g $(INCLUDES) -MMD -MP
 LDFLAGS   := $(ARCH) -nostdlib -nostartfiles -T src/link.ld
 LDLIBS    := -lgcc
 
+# C64 ROM images, linked into the kernel as data objects. They are
+# copyrighted and not part of the repository, so they must exist in
+# roms/ before the build.
+ROMS      := roms/basic-901226-01.bin roms/kernal-906145-02.bin \
+             roms/chargen-906143-02.bin
+ROMOBJ    := $(addsuffix .o,$(ROMS))
+
 SRC_CXX   := $(shell find src -name '*.cpp')
 SRC_ASM   := $(shell find src -name '*.S')
-OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o)
-DEP       := $(OBJ:.o=.d)
+OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ)
+DEP       := $(SRC_CXX:.cpp=.cpp.d) $(SRC_ASM:.S=.S.d)
 
 TARGET    := sdcard/kernel.img
 
@@ -36,7 +50,7 @@ QEMU       ?= qemu-system-arm
 QEMUDISPLAY ?= gtk
 QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio
 
-.PHONY: all clean qemu
+.PHONY: all clean qemu test
 
 all: $(TARGET)
 
@@ -52,6 +66,13 @@ kernel.elf: $(OBJ)
 %.S.o: %.S
 	$(CXX) $(ASFLAGS) -c $< -o $@
 
+# objcopy -I binary takes the symbol names from the file name, every
+# character that is not a letter or a digit becomes an underscore:
+# _binary_roms_kernal_906145_02_bin_start ... _end
+%.bin.o: %.bin
+	$(CROSS)objcopy -I binary -O elf32-littlearm -B arm \
+	  --rename-section .data=.rodata,alloc,load,readonly,data,contents $< $@
+
 # Boot the freshly built kernel in QEMU. A window shows the framebuffer
 # (text colors, graphic apps, clock), the serial console is attached to
 # stdio and carries a mirror of every screen line, so the shell (help,
@@ -60,7 +81,30 @@ kernel.elf: $(OBJ)
 qemu: kernel.elf
 	$(QEMU) $(QEMUFLAGS) -kernel $<
 
+# Host side tests for the C64 parts, compiled with the system compiler
+# instead of the cross toolchain. The golden tests over the KERNAL ROM
+# only run when roms/ contains the image, the synthetic and execution
+# tests always run. As a tool:
+#   tests/dis6502_test dump roms/kernal-906145-02.bin e000 fd50 fd90
+TESTBIN     := tests/dis6502_test
+TESTSRC     := tests/dis6502_test.cpp src/c64/Dis6502.cpp src/c64/Opcodes.cpp
+CPUTESTBIN  := tests/cpu_test
+CPUTESTSRC  := tests/cpu_test.cpp src/c64/Cpu6510.cpp src/c64/Memory.cpp \
+               src/c64/Cia.cpp src/c64/Vic.cpp src/c64/Opcodes.cpp
+HOSTCXX     ?= g++
+
+$(TESTBIN): $(TESTSRC) src/c64/Dis6502.hpp src/c64/Opcodes.hpp
+	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -Isrc -o $@ $(TESTSRC)
+
+$(CPUTESTBIN): $(CPUTESTSRC) src/c64/Cpu6510.hpp src/c64/Memory.hpp \
+               src/c64/Cia.hpp src/c64/Vic.hpp src/c64/Opcodes.hpp
+	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -Isrc -o $@ $(CPUTESTSRC)
+
+test: $(TESTBIN) $(CPUTESTBIN)
+	./$(TESTBIN)
+	./$(CPUTESTBIN)
+
 clean:
-	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET)
+	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(TESTBIN) $(CPUTESTBIN)
 
 -include $(DEP)

@@ -77,6 +77,7 @@ public:
         _yres = 600;
         _bpp = 32;
         _lfb = nullptr;
+        _display = true;
     }
 
     /// Convert a 16-bit 565 color to a 24-bit color.
@@ -108,6 +109,14 @@ public:
     void drawPixel(int x, int y, int col);
     void clear(int fillCol = -1);
 
+    /**
+     * Switch the drawing of the kernel itself on or off. While another
+     * owner has the display (the C64) the console, the primitives and
+     * clear() stay silent; the text is still mirrored to the serial
+     * port, so nothing is lost.
+     */
+    void display(bool on) { _display = on; }
+
     /// Draw a sprite (16, 24 or 32 bit color image).
     void drawSprite(int x, int y, const Sprite& bmp);
 
@@ -118,6 +127,9 @@ protected:
     int _xAlign;
 
 private:
+    /// False while somebody else owns the framebuffer.
+    bool _display;
+
     Graphics(const Graphics& copy) = delete;
     Graphics& operator=(const Graphics&) = delete;
 };

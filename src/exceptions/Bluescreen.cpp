@@ -1,5 +1,7 @@
 #include "Bluescreen.hpp"
 
+#include "c64/C64.hpp"
+#include "c64/Dis6502.hpp"
 #include "OS.hpp"
 #include "devices/Power.hpp"
 #include "devices/Serial.hpp"
@@ -87,6 +89,70 @@ void dumpCell(uint32_t address, uint32_t sp, uint32_t pc, uint32_t lr,
         VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
         VESA::me().print("--------:--------");
     }
+}
+
+/*
+ * Context of the C64 emulator below the ARM state: the registers of
+ * the 6510, the instructions around its program counter and the top
+ * of its stack with the IRQ/NMI vectors. The section is drawn while a
+ * C64 thread runs; the thread is stopped while the bluescreen is on
+ * screen and its memory is plain RAM, so reading it here is safe.
+ */
+void drawC64()
+{
+    C64* c64 = C64::active();
+    if (c64 == nullptr) {
+        return;
+    }
+
+    Cpu6510& cpu = c64->cpu();
+    Memory& ram = c64->memory();
+
+    VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+    VESA::me().setpos(0, 47, 0);
+    VESA::me().print("C64 6510: pc=");
+    VESA::me().print(cpu.pc(), 16, true);
+    VESA::me().print(" sp=");
+    VESA::me().print(cpu.sp(), 16, true);
+    VESA::me().print(" p=");
+    VESA::me().print(cpu.p(), 16, true);
+    VESA::me().print(" a=");
+    VESA::me().print(cpu.a(), 16, true);
+    VESA::me().print(" x=");
+    VESA::me().print(cpu.x(), 16, true);
+    VESA::me().print(" y=");
+    VESA::me().print(cpu.y(), 16, true);
+    VESA::me().print("\n");
+
+    char line[Dis6502::LINE_MAX];
+    uint16_t addr = cpu.pc();
+    for (int i = 0; i < 8; ++i) {
+        const unsigned len = Dis6502::line(addr, C64::disRead, c64, line);
+        VESA::me().setpos(2, 48 + i, 0);
+        VESA::me().print(line);
+        VESA::me().print("\n");
+        addr = static_cast<uint16_t>(addr + len);
+    }
+
+    const uint16_t fc = static_cast<uint16_t>(
+        ram.ram(0x01fc) | (ram.ram(0x01fd) << 8));
+    const uint16_t fe = static_cast<uint16_t>(
+        ram.ram(0x01fe) | (ram.ram(0x01ff) << 8));
+    const uint16_t vec = static_cast<uint16_t>(
+        ram.ram(0x0314) | (ram.ram(0x0315) << 8));
+    const uint16_t nmi = static_cast<uint16_t>(
+        ram.ram(0x0316) | (ram.ram(0x0317) << 8));
+
+    VESA::me().setpos(0, 56, 0);
+    VESA::me().print("C64 stack: 01fc=");
+    VESA::me().print(fc, 16, true);
+    VESA::me().print(" 01fe=");
+    VESA::me().print(fe, 16, true);
+    VESA::me().print(" vectors: 0314=");
+    VESA::me().print(vec, 16, true);
+    VESA::me().print(" 0316=");
+    VESA::me().print(nmi, 16, true);
+    VESA::me().print("\n");
 }
 
 void drawScreen(unsigned long type, unsigned long code, unsigned long status)
@@ -219,6 +285,8 @@ void drawScreen(unsigned long type, unsigned long code, unsigned long status)
     VESA::me().setpos(0, 45, 0);
     VESA::me().print("yellow: old SP   blue: pc   red: fault addr   gray: lr");
     VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
+
+    drawC64();
 }
 
 } // namespace
@@ -268,7 +336,8 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
             "- display as [h]ex or [i]nteger\n"
             "- display [s]tack\n"
             "- [n]ext instr. (skip the faulting one) or [q]uit\n"
-            "- [r]eset, power [o]ff, [p]s or next [t]hread switch\n");
+            "- [r]eset, power [o]ff, [p]s or next [t]hread switch\n"
+            "- C64 context below while the emulator runs\n");
 
         interacting = true;
         while (interacting) {

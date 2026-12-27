@@ -7,6 +7,8 @@
 /// a limit for the max chars in a shell command
 #define Shell_MAXLINE 100
 
+class C64;
+
 /**
  * Command Shell (ported from the Pi4 project).
  * This is a command shell to start threads, see memory chunks and
@@ -26,6 +28,9 @@ private:
      * a register across the polling loop.
      */
     volatile int _count;
+
+    /// The emulated C64, as long as it is running.
+    C64* _c64;
 
     void clean ();
 

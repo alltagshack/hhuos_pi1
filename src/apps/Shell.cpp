@@ -15,6 +15,9 @@
 #include "libs/CharTool.hpp"
 #include "libs/Graphics.hpp"
 
+#include "c64/C64.hpp"
+#include "c64/Dis6502.hpp"
+
 #include "devices/PIT.hpp"
 #include "devices/Power.hpp"
 #include "devices/Temperature.hpp"
@@ -33,6 +36,7 @@ void Shell::clean () {
 }
 
 Shell::Shell () : Thread() {
+    _c64 = nullptr;
     clean();
 }
 
@@ -64,6 +68,24 @@ void Shell::addChar (char c) {
     if (_count >= Shell_MAXLINE-1) clean();
 }
 
+/*
+ * Parse a hex address like "fd50" for the "c64 dis" command;
+ * CharTool::strToInt only handles decimal.
+ */
+static uint16_t hexTo16 (const char * str) {
+    uint16_t value = 0;
+    for (int i = 0; str[i] != '\0'; ++i) {
+        const char c = str[i];
+        uint8_t digit;
+        if (c >= '0' && c <= '9')      digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        else break;
+        value = static_cast<uint16_t>((value << 4) | digit);
+    }
+    return value;
+}
+
 bool Shell::tryExecute () {
     bool result = true;
     if (_count > 0 && _line[_count-1] == '\n') _line[_count-1] = '\0';
@@ -73,6 +95,10 @@ bool Shell::tryExecute () {
         VESA::me().setpos(0, 0, 0);
         
         VESA::me().print(
+            "c64             start the emulated C64 (it takes the display)\n"
+            "c64 off         stop it and give the display back\n"
+            "c64 regs        registers of the emulated 6510\n"
+            "c64 dis fd50    disassemble 16 instructions at a hex address\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
@@ -101,6 +127,71 @@ bool Shell::tryExecute () {
             "ticks           measure the scheduler tick rate (1 second)\n"
             "double -123.45  float operation test, doubles the value\n\n"
         );
+    } else if (CharTool::equal(_line, "c64")) {
+        if (_c64 == nullptr) {
+            _c64 = new C64();
+            Scheduler::add(_c64);
+            /* The C64 draws the framebuffer from now on, the console
+             * output stays on the serial port. */
+            VESA::me().display(false);
+        }
+
+    } else if (CharTool::equal(_line, "c64 off")) {
+        if (_c64 != nullptr) {
+            _c64->stop();
+            _c64 = nullptr;
+            VESA::me().display(true);
+            VESA::me().clear();
+            VESA::me().setpos(0, 0, 0);
+        }
+
+    } else if (CharTool::equal(_line, "c64 regs")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            Cpu6510& cpu = _c64->cpu();
+            Memory& ram = _c64->memory();
+            VESA::me().print("C64 6510: pc=");
+            VESA::me().print(cpu.pc(), 16, true);
+            VESA::me().print(" sp=");
+            VESA::me().print(cpu.sp(), 16, true);
+            VESA::me().print(" p=");
+            VESA::me().print(cpu.p(), 16, true);
+            VESA::me().print(" a=");
+            VESA::me().print(cpu.a(), 16, true);
+            VESA::me().print(" x=");
+            VESA::me().print(cpu.x(), 16, true);
+            VESA::me().print(" y=");
+            VESA::me().print(cpu.y(), 16, true);
+            VESA::me().print("\nC64 stack: 01fc=");
+            VESA::me().print(static_cast<int>(
+                ram.ram(0x01fc) | (ram.ram(0x01fd) << 8)), 16, true);
+            VESA::me().print(" 01fe=");
+            VESA::me().print(static_cast<int>(
+                ram.ram(0x01fe) | (ram.ram(0x01ff) << 8)), 16, true);
+            VESA::me().print(" vectors: 0314=");
+            VESA::me().print(static_cast<int>(
+                ram.ram(0x0314) | (ram.ram(0x0315) << 8)), 16, true);
+            VESA::me().print(" 0316=");
+            VESA::me().print(static_cast<int>(
+                ram.ram(0x0316) | (ram.ram(0x0317) << 8)), 16, true);
+            VESA::me().print("\n");
+        }
+
+    } else if (CharTool::startsWith(_line, "c64 dis ")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            uint16_t addr = hexTo16(&(_line[8]));
+            char buf[Dis6502::LINE_MAX];
+            for (int i = 0; i < 16; ++i) {
+                addr = static_cast<uint16_t>(addr
+                    + Dis6502::line(addr, C64::disRead, _c64, buf));
+                VESA::me().print(buf);
+                VESA::me().print("\n");
+            }
+        }
+
     } else if (CharTool::startsWith(_line, "ramdisk ")) {
         OS::ramdiskAddr = CharTool::strToInt(&(_line[8]));
 

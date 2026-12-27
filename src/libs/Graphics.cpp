@@ -12,6 +12,10 @@
 void Graphics::drawMonoBitmap(int x, int y, unsigned int width,
     unsigned int height, unsigned char* bitmap, int color, int bg)
 {
+    if (!_display) {
+        return;
+    }
+
     /* Width in bytes. */
     const unsigned short widthByte = width / 8 + ((width % 8 != 0) ? 1 : 0);
 
@@ -88,6 +92,10 @@ void Graphics::readPixel(int x, int y, byte& r, byte& g, byte& b)
 
 void Graphics::drawPixel(int x, int y, int col)
 {
+    if (!_display) {
+        return;
+    }
+
     y += _yoffset;
 
     if (x < 0 || x >= _xres || y < 0 || y >= _yres * 2) {
@@ -168,7 +176,7 @@ void Graphics::blend(Bit32* from, Bit32* to)
 
 void Graphics::clear(int fillCol)
 {
-    if (_lfb == nullptr) {
+    if (!_display || _lfb == nullptr) {
         return;
     }
 
