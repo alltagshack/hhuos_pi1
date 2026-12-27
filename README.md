@@ -226,7 +226,19 @@ clock, vclock       clock apps
 ant, worm, turmite  graphic apps
 double 123.45       float operation test
 call, break, fault  system call / bluescreen tests
+c64, c64 off        start/stop the emulated C64 (display and keyboard)
+c64 regs, c64 dis   registers / disassembly of the emulated 6510
 ```
+
+While the emulated C64 runs it takes the display and the keyboard.
+Every character typed on the serial console (Return and Backspace
+included) goes through `Shell::toC64` into the key queue of the
+machine, where the frame loop presses it into the CIA1 keyboard matrix
+for four frames and releases it for two, so the KERNAL's scan in the
+system interrupt picks the key up exactly like on a real C64. Two
+tildes (`~~`, the one key the C64 does not have) hand the keyboard
+back to the shell, `c64` returns it to the machine, `c64 off` stops
+both. Characters the matrix has no key for are dropped.
 
 ## Status
 
@@ -238,9 +250,9 @@ The build needs the three original ROM images in `roms/`:
 
 | File | md5 |
 | --- | --- |
-| `basic-901226-01.bin` | `57af4ae21d4b705c2991d98ed5c1f7b8` |
-| `kernal-906145-02.bin` (Japanese revision) | `479553fd53346ec84054f0b1c6237397` |
-| `chargen-906143-02.bin` | `cf32a93c0a693ed359a4f483ef6db53d` |
+| `basic.bin` (BASIC V2, 901226-01) | `57af4ae21d4b705c2991d98ed5c1f7b8` |
+| `kernal.bin` (KERNAL, 901227-01) | `1ae0ea224f2b291dafa2c20b990bb7d4` |
+| `chargen.bin` (901225-01) | `12a4202f5331d45af846af6c58fba946` |
 
 They are copyrighted and never enter the repository: only
 `roms/.gitkeep` and `roms/README.md` are tracked, the history contains
@@ -251,9 +263,9 @@ their bytes only ever exist in the local, gitignored build artifacts
 run time and report `SKIP` when they are missing.
 
 `roms/README.md` says where the images come from, why the exact KERNAL
-revision matters (startup colours and the `36863 BASIC BYTES FREE`
-count) and how to verify the md5 sums. `make` fails with a short hint
-when a file is missing.
+revision matters (startup colours, the `38911 BASIC BYTES FREE` count
+and the golden disassembly tests) and how to verify the md5 sums.
+`make` fails with a short hint when a file is missing.
 
 ## License
 

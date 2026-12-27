@@ -32,6 +32,16 @@ private:
     /// The emulated C64, as long as it is running.
     C64* _c64;
 
+    /**
+     * Where the keystrokes go: true while the C64 has the keyboard.
+     * Written by the shell thread (the "c64" commands) and read by
+     * the input thread, so it has to be volatile like _count.
+     */
+    volatile bool _c64Kbd;
+
+    /// A first '~' was seen while the C64 has the keyboard.
+    bool _tilde;
+
     void clean ();
 
 public:
@@ -48,6 +58,15 @@ public:
     void addChar (char c);
     
     void del ();
+
+    /**
+     * Forward a keystroke to the emulated C64 while it has the
+     * keyboard. Two '~' in a row give the keyboard back to the
+     * shell, the character itself is echoed here (the screen
+     * mirror of VESA::print goes to the serial console).
+     * @return true when the character was consumed.
+     */
+    bool toC64 (char c);
 
     /**
      * try Execute _line.

@@ -108,14 +108,16 @@ TESTBIN     := tests/dis6502_test
 TESTSRC     := tests/dis6502_test.cpp src/c64/Dis6502.cpp src/c64/Opcodes.cpp
 CPUTESTBIN  := tests/cpu_test
 CPUTESTSRC  := tests/cpu_test.cpp src/c64/Cpu6510.cpp src/c64/Memory.cpp \
-               src/c64/Cia.cpp src/c64/Vic.cpp src/c64/Opcodes.cpp
+               src/c64/Cia.cpp src/c64/Vic.cpp src/c64/Opcodes.cpp \
+               src/c64/Keymap.cpp
 HOSTCXX     ?= g++
 
 $(TESTBIN): $(TESTSRC) src/c64/Dis6502.hpp src/c64/Opcodes.hpp
 	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -Isrc -o $@ $(TESTSRC)
 
 $(CPUTESTBIN): $(CPUTESTSRC) src/c64/Cpu6510.hpp src/c64/Memory.hpp \
-               src/c64/Cia.hpp src/c64/Vic.hpp src/c64/Opcodes.hpp
+               src/c64/Cia.hpp src/c64/Vic.hpp src/c64/Opcodes.hpp \
+               src/c64/Keymap.hpp
 	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -Isrc -o $@ $(CPUTESTSRC)
 
 test: $(TESTBIN) $(CPUTESTBIN)

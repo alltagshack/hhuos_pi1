@@ -90,9 +90,12 @@ Known details:
 ## M4 - Input and output
 
 - Video: render the C64 screen into the Pi framebuffer. The kernel text
-  console (`VESA`) is done; the C64 screen (text mode first, then
-  bitmap and sprites) still needs to be rendered.
-- UART: keyboard input (PETSCII to matrix) and monitor commands.
+  console (`VESA`) is done and the C64 text mode is rendered (scaled
+  by two); bitmap mode, sprites and multicolor text still need to be
+  rendered.
+- UART: keyboard input (PETSCII to matrix): done - the serial console
+  queues every character as a key press into the CIA1 matrix, two
+  tildes (`~~`) return to the shell. Monitor commands.
 - PRG loading from the RAM disk (`load <file.prg>`).
 - Optional: SD card/FAT driver to replace the embedded RAM disk.
 

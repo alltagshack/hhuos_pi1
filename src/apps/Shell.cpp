@@ -37,6 +37,8 @@ void Shell::clean () {
 
 Shell::Shell () : Thread() {
     _c64 = nullptr;
+    _c64Kbd = false;
+    _tilde = false;
     clean();
 }
 
@@ -68,6 +70,37 @@ void Shell::addChar (char c) {
     if (_count >= Shell_MAXLINE-1) clean();
 }
 
+/* Two of these in a row give the keyboard back to the shell. */
+static const char TOSHELL = '~';
+
+bool Shell::toC64 (char c) {
+    if (_c64 == nullptr || !_c64Kbd) {
+        _tilde = false;
+        return false;
+    }
+    if (c == TOSHELL) {
+        /*
+         * Tilde is not on the C64 keyboard, so it is free for the
+         * way back: the first one only waits for the second.
+         */
+        VESA::me().print(c);
+        if (_tilde) {
+            _tilde = false;
+            _c64Kbd = false;
+            VESA::me().print("\nkbd: shell ('c64' back to the c64)\n");
+        } else {
+            _tilde = true;
+        }
+        return true;
+    }
+    _tilde = false;
+    if (_c64->type(c)) {
+        /* the echo comes with the screen mirror */
+        VESA::me().print(c);
+    }
+    return true;
+}
+
 /*
  * Parse a hex address like "fd50" for the "c64 dis" command;
  * CharTool::strToInt only handles decimal.
@@ -95,10 +128,11 @@ bool Shell::tryExecute () {
         VESA::me().setpos(0, 0, 0);
         
         VESA::me().print(
-            "c64             start the emulated C64 (it takes the display)\n"
-            "c64 off         stop it and give the display back\n"
+            "c64             start the emulated C64 (display and keyboard)\n"
+            "c64 off         stop it and give display and keyboard back\n"
             "c64 regs        registers of the emulated 6510\n"
             "c64 dis fd50    disassemble 16 instructions at a hex address\n"
+            "~~              while the c64 has the keyboard: back to shell\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
@@ -135,9 +169,13 @@ bool Shell::tryExecute () {
              * output stays on the serial port. */
             VESA::me().display(false);
         }
+        /* The keystrokes go to the machine (again). */
+        _c64Kbd = true;
+        VESA::me().print("kbd: c64 ('~~' back to the shell)\n");
 
     } else if (CharTool::equal(_line, "c64 off")) {
         if (_c64 != nullptr) {
+            _c64Kbd = false;
             _c64->stop();
             _c64 = nullptr;
             VESA::me().display(true);

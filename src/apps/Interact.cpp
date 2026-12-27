@@ -72,8 +72,13 @@ void Interact::main() {
 
             }
 
-            // no escape sequence
-            if (_cnt==0) {
+            /*
+             * While the emulated C64 has the keyboard the input goes
+             * to its matrix (backspace and return included), the
+             * echo comes with the screen mirror in toC64(). The
+             * escape sequences above keep working for the console.
+             */
+            if (_cnt==0 && !OS::shell->toC64(ch)) {
                 if (ch == 0x08 || ch == 0x7F) {
                     // remove input from shell
                     OS::shell->del();

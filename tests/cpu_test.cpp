@@ -12,8 +12,13 @@
  *    which is the check that would have caught the missing CPX/CPY
  *    executions.
  *  - boot: the real KERNAL and BASIC images run until the screen has
- *    been cleared and the BASIC banner with READY. is on it. Skipped
- *    with a note when roms/ does not contain the images.
+ *    been cleared and the BASIC banner with READY. is on it. Then a
+ *    command is typed through the keyboard matrix and the answer has
+ *    to appear on the screen. Skipped with a note when roms/ does
+ *    not contain the images.
+ *  - keymap: every character of the serial input is checked against
+ *    the keyboard decode tables of the real KERNAL, so the binding
+ *    table in src/c64/Keymap.cpp cannot drift away from the ROM.
  *
  * The Makefile links the ROM images into the kernel as
  * _binary_roms_*_bin_start; the same symbols are defined here as
@@ -27,6 +32,7 @@
 
 #include "c64/Cia.hpp"
 #include "c64/Cpu6510.hpp"
+#include "c64/Keymap.hpp"
 #include "c64/Memory.hpp"
 #include "c64/Opcodes.hpp"
 #include "c64/Vic.hpp"
@@ -596,6 +602,73 @@ void printScreenLine(const Memory& m, uint16_t base)
 }
 
 /*
+ * Every character Keymap::find() can press has to be found under
+ * the same position in the decode tables of the real KERNAL: $EB81
+ * for the plain key, $EBC2 for shift + key. That catches a wrong
+ * row, column or shift flag in the binding table, and the reverse:
+ * every printable character either has a binding or is one of the
+ * few the machine has no key for.
+ */
+void testKeymap()
+{
+    if (!haveRoms) {
+        std::printf("SKIP: roms/ does not contain all three images, "
+                    "keymap test not run\n");
+        return;
+    }
+    cur = "keymap";
+    loadRoms(); // the instruction tests moved bytes in the images
+
+    const uint8_t* plain = _binary_roms_kernal_bin_start + 0x0b81; // $EB81
+    const uint8_t* shifted = _binary_roms_kernal_bin_start + 0x0bc2; // $EBC2
+
+    /* \ ^ _ ` { | } ~ : the C64 keyboard has no key for these. */
+    const char* noKey = "\\^_`{|}~";
+
+    for (int c = 0x20; c <= 0x7e; ++c) {
+        KeyPos key{0, 0, false};
+        const bool found = Keymap::find(static_cast<char>(c), key);
+        if (std::strchr(noKey, c) != nullptr) {
+            check(!found, "char %02x should have no key, but maps to "
+                "row %u col %u", c, key.row, key.col);
+            continue;
+        }
+        check(found, "char %02x (%c) has no key binding", c, c);
+        if (!found) {
+            continue;
+        }
+        const uint8_t want = (c >= 'a' && c <= 'z')
+            ? static_cast<uint8_t>(c - 0x20) : static_cast<uint8_t>(c);
+        const uint8_t* table = key.shift ? shifted : plain;
+        const uint8_t got = table[key.row * 8 + key.col];
+        check(got == want, "char %02x (%c) -> row %u col %u shift %d: "
+            "rom %02x, want %02x", c, c, key.row, key.col,
+            key.shift ? 1 : 0, got, want);
+    }
+
+    /* the control characters of the serial input */
+    const struct { char c; uint8_t want; } special[] = {
+        { '\n', 0x0d }, { '\r', 0x0d },   /* RETURN */
+        { 0x7f, 0x14 }, { 0x08, 0x14 },   /* DEL */
+        { 0x03, 0x03 },                   /* RUN/STOP */
+    };
+    for (const auto& s : special) {
+        KeyPos key{0, 0, false};
+        const bool found = Keymap::find(s.c, key);
+        check(found, "control char %02x has no key",
+            static_cast<unsigned>(s.c));
+        if (!found) {
+            continue;
+        }
+        const uint8_t* table = key.shift ? shifted : plain;
+        const uint8_t got = table[key.row * 8 + key.col];
+        check(got == s.want, "control %02x -> row %u col %u: rom %02x, "
+            "want %02x", static_cast<unsigned>(s.c), key.row, key.col,
+            got, s.want);
+    }
+}
+
+/*
  * Runs the real ROMs from the reset vector with the same loop
  * C64::main() uses in the kernel: step the CPU, tick both CIAs and
  * the VIC with the consumed cycles and raise the interrupt lines.
@@ -628,27 +701,52 @@ void runBoot()
     const unsigned budget = 20000000; // cycles
     unsigned long long cycles = 0;
     unsigned steps = 0;
+    unsigned irqs = 0;
+    bool irqLevel = false;
     bool cleared = false;
     bool banner = false;
     bool done = false;
     bool crashed = false;
 
-    while (cycles < budget) {
+    /*
+     * One instruction with the interrupt lines the kernel uses.
+     * The boot loop and the typing below both run on it; a pc in
+     * page 0 at any time counts as a crash.
+     */
+    auto stepOne = [&]() -> bool {
         const uint16_t pc = bootCpu.pc();
-        if (pc < 0x0200) {
+        /*
+         * A pc in page 0 counts as a crash, with one exception:
+         * BASIC scans its input with CHRGET, which the KERNAL
+         * copies into zero page at $0073-$008A during the reset.
+         * The operand of its LDA sits on $7A/$7B, the txtptr, so
+         * the instruction reads the character at the basic pointer.
+         */
+        if (pc < 0x0200 && (pc < 0x0073 || pc > 0x008a)) {
             crashed = true;
-            break;
+            return false;
         }
         histAdd(pc, bootMem.read(pc));
         const unsigned used = bootCpu.step();
         bootCia1.tick(used);
         bootCia2.tick(used);
         bootVic.tick(used);
-        bootCpu.setIrq(bootCia1.irq() || bootVic.irq());
+        const bool level = bootCia1.irq() || bootVic.irq();
+        if (level && !irqLevel) {
+            ++irqs;
+        }
+        irqLevel = level;
+        bootCpu.setIrq(level);
         bootCpu.setNmi(bootCia2.irq());
         cycles += used;
         ++steps;
+        return true;
+    };
 
+    while (cycles < budget) {
+        if (!stepOne()) {
+            break;
+        }
         if (!cleared && bootMem.ram(0x0400) == 0x20) {
             cleared = true;
         }
@@ -677,6 +775,96 @@ void runBoot()
                     "free=%d border=%u bg=%u\n",
             txttab, top, memlo, memhi, top - txttab,
             bootVic.border(), bootVic.background());
+        /* Point of reference for the interrupt rate below. */
+        const unsigned long long readyCycles = cycles;
+        const unsigned irqsReady = irqs;
+
+        /*
+         * The keyboard: press the keys of a command through the
+         * matrix exactly like C64::keyboard() does it in the frame
+         * loop (4 frames down, 2 frames up) and let BASIC answer.
+         */
+        const unsigned long long frame = 312 * 63; // one PAL frame
+        const char* cmd = "PRINT 40+2\n";
+        bool typed = true;
+        for (const char* c = cmd; *c != '\0'; ++c) {
+            KeyPos key{0, 0, false};
+            if (!Keymap::find(*c, key)) {
+                typed = false;
+                break;
+            }
+            bootCia1.key(key.row, key.col, true);
+            if (key.shift) {
+                bootCia1.key(1, 7, true); // left shift
+            }
+            unsigned long long until = cycles + 4 * frame;
+            while (cycles < until && stepOne()) {
+            }
+            bootCia1.key(key.row, key.col, false);
+            if (key.shift) {
+                bootCia1.key(1, 7, false);
+            }
+            until = cycles + 2 * frame;
+            while (cycles < until && stepOne()) {
+            }
+            if (crashed) {
+                typed = false;
+                break;
+            }
+        }
+
+        ++checks;
+        if (!typed) {
+            ++failures;
+            std::printf("FAIL: boot: typing crashed into page 0 at "
+                        "pc=%04x after %llu cycles\n",
+                bootCpu.pc(), cycles);
+            std::printf("     history:\n");
+            histPrint();
+            return;
+        }
+
+        /* "42" as screen codes, the answer of the command. */
+        const uint8_t ANSWER[] = { 0x34, 0x32 };
+        bool answered = false;
+        const unsigned long long limit = cycles + 2000000;
+        while (cycles < limit && stepOne()) {
+            if (screenContains(bootMem, ANSWER, sizeof(ANSWER))) {
+                answered = true;
+                break;
+            }
+        }
+
+        ++checks;
+        if (answered) {
+            std::printf("boot: typed \"PRINT 40+2\" through the matrix, "
+                        "the answer 42 is on the screen after %llu "
+                        "cycles\n", cycles);
+        } else {
+            ++failures;
+            std::printf("FAIL: boot: no 42 on the screen after typing "
+                        "(pc=%04x irqs=%u)\n", bootCpu.pc(), irqs);
+            std::printf("     kbd buffer=%u ddrA=%02x ddrB=%02x "
+                        "portA=%02x\n",
+                bootMem.ram(0x00c6), bootCia1.read(0x02),
+                bootCia1.read(0x03), bootCia1.read(0x00));
+            std::printf("     screen:\n");
+            for (uint16_t line = 0; line < 8; ++line) {
+                printScreenLine(bootMem,
+                    static_cast<uint16_t>(0x0400 + line * 40));
+            }
+        }
+
+        /*
+         * The keyboard scan hangs on the system timer: it has to keep
+         * firing throughout the typing, at the KERNAL's 60 Hz (one
+         * interrupt per 16667 cycles, checked with a margin).
+         */
+        const unsigned rate = static_cast<unsigned>(
+            (cycles - readyCycles) / 20000);
+        check(irqs - irqsReady >= rate,
+            "only %u interrupts in %llu cycles since READY., want at "
+            "least %u", irqs - irqsReady, cycles - readyCycles, rate);
         return;
     }
 
@@ -712,6 +900,7 @@ int main()
     testIrq();
     testNmi();
     runSwitchCoverage();
+    testKeymap();
     runBoot();
 
     std::printf("%d checks, %d failures\n", checks, failures);

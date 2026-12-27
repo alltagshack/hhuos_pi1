@@ -7,25 +7,24 @@ the repository.
 
 | File | Content | Size | md5 |
 | --- | --- | --- | --- |
-| `basic-901226-01.bin` | BASIC V2 | 8192 | `57af4ae21d4b705c2991d98ed5c1f7b8` |
-| `kernal-906145-02.bin` | KERNAL, Japanese C64 revision | 8192 | `479553fd53346ec84054f0b1c6237397` |
-| `chargen-906143-02.bin` | character generator | 4096 | `cf32a93c0a693ed359a4f483ef6db53d` |
+| `basic.bin` | BASIC V2 (901226-01) | 8192 | `57af4ae21d4b705c2991d98ed5c1f7b8` |
+| `kernal.bin` | KERNAL (901227-01) | 8192 | `1ae0ea224f2b291dafa2c20b990bb7d4` |
+| `chargen.bin` | character generator (901225-01) | 4096 | `12a4202f5331d45af846af6c58fba946` |
 
 Verify with `md5sum *.bin`.
 
 ## Why the exact revision matters
 
-906145-02 is the KERNAL of the Japanese C64. Compared to the common
-901227-03 it differs in two visible places:
+The three files above are the standard C64 set: the startup colours
+come from the table at `$ECD9` as light blue/dark blue (`0e 06`) and
+RAMTAS at `$FD90` sets the start of BASIC to `$0801`, so the banner
+prints `38911 BASIC BYTES FREE`.
 
-- the startup colours come from the table at `$ECD9`: cyan/white
-  instead of light blue/dark blue, and
-- RAMTAS at `$FD90` sets the start of BASIC to `$1000`, so the banner
-  prints `36863 BASIC BYTES FREE` instead of 38911.
-
-The host tests and the VICE reference screenshot were verified against
-exactly the md5 sums above. Other revisions boot as well, but with
-different colours and a different byte count.
+The KERNAL revision is visible to the tests: the golden disassembly
+cases in `tests/dis6502_test.cpp` read bytes from this very image
+(`$fd84`, `$ff5b`, `$ff80`), so another revision needs those cases
+adjusted. The host tests and the VICE reference screenshot were
+verified against exactly the md5 sums above.
 
 ## Where to get the images
 
