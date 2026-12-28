@@ -334,8 +334,67 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
   und liefert den echten vierseitigen Rand; Aufwand klein (ein
   `VESA::init` im `c64`-Pfad plus Rückkehr). README/`Screen.hpp`-Kommentar
   ("fills 640x400 … with the border color around it") dann mitziehen.
-- Status: **Diskussionspunkt / Backlog** (Grafik, kein Timing-Blocker —
-  unabhängig vom Kernplan umsetzbar).
+- Status: **erledigt** — allerdings über den radikal einfacheren Weg:
+  800x600 ist jetzt die **einzige** Auflösung (`VESA::init()` ohne
+  Parameter, `vesa x` und `font x` raus, andere Fonts gelöscht). Damit
+  entfällt die Moduswechsel-Option ganz, das Bild (640x400) wird in
+  800x600 zentriert und der Rand automatisch 80 px links/rechts, 100 px
+  oben/unten — exakt die Proportionen der realen sichtbaren Fläche.
+  Siehe auch die Hardware-Verifikation unten (Phase 7).
+
+### E. Pi1 rechnet zu langsam: 19 fps statt 50 (Caches aus)
+
+- **Befund (Phase 7, echtes Gerät über /dev/ttyUSB0):** `c64 fps`
+  zeigt **fps 19, irq 23/s, late ~34 ms** (QEMU: 51 / 60 / 8 µs).
+  Rechnung auf: Arbeit pro Frame ≈ 19,656 ms + 34 ms = **~54 ms**
+  (bestätigt sich über `late = Arbeit − FRAME`, sobald der `work`-Stat
+  wieder zählt — der zählte bisher nur ununterbrochene Frames und
+  wurde bei 2-ms-Präemption immer übersprungen, jetzt repariert).
+  Alles skaliert einheitlich: irq 23 ≈ 60 × 0,38, fps 19 ≈ 50 × 0,38.
+- **Ursache (Verdacht):** Der Kernel läuft **ohne MMU und ohne
+  Caches** (Makefile: "The kernel runs without the MMU",
+  `startup.S` hat keinen Cache-Setup, nur CP15-Lesezugriffe für
+  Abort-Diagnose). Jeder Instruktions- und Datenzugriff geht direkt
+  nach SDRAM — auf dem 700-MHz-ARM1176 der einzige naheliegende
+  Grund, warum dieselbe Arbeit 2,75× länger dauert als in QEMU.
+- **Hebel (Backlog):**
+  1. **D-Cache/I-Cache aktivieren** — auf ARMv6 prinzipiell möglich,
+     braucht aber CP15-Setup, Cache-Invalidierung und geprüfte
+     Speicherattribute für die Peripherie-Bereiche (strongly ordered).
+     Potenzial: ein Vielfaches an Geschwindigkeit; Risiko: hoch
+     (Fehl-Speicherattribute hängen die Hardware). Vorher: kurze
+     Benchmark-Schleife (laufende `work`-Messung), um den Gewinn
+     quantifiziert zu haben.
+  2. Emulations-Heißpfad optimieren (`Cpu6510::step`, `vic.tick`) —
+     nur messen, wenn der Cache nichts bringt.
+  3. Bei 19 fps bleiben und nur die Eingabe-Latenz als Ergebnis
+     verbuchen (die ist erreicht, siehe Phase 7).
+- Status: **Backlog, höchste Priorität für die Bildrate** — Blockiert
+  das Ziel "~50 fps auf Hardware"; QEMU-Ziel (≥45) ist erreicht.
+
+## 5a. Phase 7: Hardware-Verifikation (2026-12-28, /dev/ttyUSB0)
+
+Ergebnisse gegen das laufende `kernel.img` auf dem Pi1 (Serial 115200,
+Kommandos über die Seriell-Spiegelung):
+
+- **PIT/Scheduler ✓:** `ticks` → `ticks/s: 100`, `triggers/s: 500`,
+  `cmp in us` im 2-ms-Fenster — kein Drift (97 behoben), kein Freeze,
+  auch während der C64-Thread läuft (`threads: 3`).
+- **Eingabe-Latenz ✓:** Echo eines Zeichens nach **2 ms**,
+  Kommando-Roundtrip (`rev`) ~1 ms — vorher ~1 s. Der
+  Round-Robin-Diebstahl ist auf Hardware behoben.
+- **Zeilen-Warteschlange ✓:** partielle Eingaben ohne `\n` bleiben
+  liegen und werden korrekt als eine Zeile ausgeführt, sobald `\n`
+  kommt (Fall `? xrevc64 fps` im Protokoll — Testfehler, kein Systemfehler).
+- **`toC64`-Verhalten ✓:** nach `c64` gehen alle Zeichen in die
+  C64-Matrix (Echo über den Spiegel), `~~` gibt die Tastatur zurück —
+  wie dokumentiert.
+- **Bildrate ✗:** `c64 fps` → 19 fps, irq 23/s, late ~34 ms — siehe
+  Backlog-Item E.
+- Offen für den nächsten Durchlauf: `vesa x`/`font x` müssen als
+  unbekannt antworten, die Konsole in C64-Glyphen (Groß-/Kleinbuchstaben
+  bleiben erhalten), `fb: 800x600 … virtual=800x1200` in der
+  Serial-Diagnose, Rand auf allen vier Seiten am Bildschirm.
 
 ## 6. M4/M5-Ausblick (Roadmap)
 
