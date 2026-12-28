@@ -50,7 +50,7 @@ QEMU       ?= qemu-system-arm
 QEMUDISPLAY ?= gtk
 QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio
 
-.PHONY: all clean qemu test
+.PHONY: all clean qemu test e2e
 
 all: $(TARGET)
 
@@ -98,6 +98,14 @@ $(ROMS):
 # Leave the session with Ctrl-C.
 qemu: kernel.elf
 	$(QEMU) $(QEMUFLAGS) -kernel $<
+
+# End-to-end test of the emulated C64: boots headless, waits for BASIC,
+# types into the machine over the serial mirror and checks the timing
+# ("c64 fps"), the screen ("c64 screen") and the cursor blink with
+# screendumps. --report only prints the measurements, the default fails
+# on deviations. Details: tests/e2e_c64.py
+e2e: kernel.elf
+	python3 tests/e2e_c64.py
 
 # Host side tests for the C64 parts, compiled with the system compiler
 # instead of the cross toolchain. The golden tests over the KERNAL ROM

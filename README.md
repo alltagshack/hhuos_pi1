@@ -185,6 +185,18 @@ make qemu QEMUDISPLAY=none
 `QEMU`, `QEMUDISPLAY` and `QEMUFLAGS` can all be overridden on the
 command line.
 
+The same machine also runs the automated end-to-end test:
+
+```
+make e2e
+```
+
+`tests/e2e_c64.py` boots headless, waits for `READY.`, types into the
+emulated C64 over the serial mirror and checks the frame rate
+(`c64 fps`), the screen content (`c64 screen`) and the cursor blink
+with screendumps. The default fails on deviations; `python3
+tests/e2e_c64.py --report` only prints the measurements.
+
 ## Bluescreen
 
 `break` and `fault` (and every unexpected exception) end in the
@@ -228,6 +240,7 @@ double 123.45       float operation test
 call, break, fault  system call / bluescreen tests
 c64, c64 off        start/stop the emulated C64 (display and keyboard)
 c64 regs, c64 dis   registers / disassembly of the emulated 6510
+c64 fps, c64 screen timing statistics / text screen on the console
 ```
 
 While the emulated C64 runs it takes the display and the keyboard.
