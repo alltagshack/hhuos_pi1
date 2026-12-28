@@ -36,6 +36,16 @@ public:
      */
     void key(uint8_t row, uint8_t col, bool down);
 
+    /**
+     * The state of a control port joystick, bit 0-4 = up, down,
+     * left, right, fire, 1 = pressed. Port 2 reads on port A bits
+     * 0-4 ($DC00), port 1 on port B bits 0-4 ($DC01) - the lines
+     * the keyboard matrix shares, so a port 1 stick reads as phantom
+     * key presses during a scan, exactly like on the real machine.
+     * Called from the frame loop only.
+     */
+    void joystick(uint8_t port, uint8_t bits);
+
 private:
     struct Timer {
         uint16_t latch;
@@ -54,6 +64,8 @@ private:
     uint8_t _ddrA;
     uint8_t _ddrB;
     uint8_t _keys[8]; ///< Pressed keys per matrix row (bit = column).
+    uint8_t _joyA;    ///< control port 2 on PA0-4, 1 = pressed
+    uint8_t _joyB;    ///< control port 1 on PB0-4, 1 = pressed
     Timer _ta;
     Timer _tb;
     uint8_t _controlA;

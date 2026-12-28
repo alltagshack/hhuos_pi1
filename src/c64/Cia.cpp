@@ -3,10 +3,21 @@
 Cia::Cia()
     : _outA(0), _outB(0), _ddrA(0), _ddrB(0),
       _keys{0, 0, 0, 0, 0, 0, 0, 0},
+      _joyA(0), _joyB(0),
       _ta{0xffff, 0xffff, false, false},
       _tb{0xffff, 0xffff, false, false},
       _controlA(0), _controlB(0), _mask(0), _status(0)
 {
+}
+
+void Cia::joystick(uint8_t port, uint8_t bits)
+{
+    bits = static_cast<uint8_t>(bits & 0x1f);
+    if (port == 1) {
+        _joyB = bits;
+    } else if (port == 2) {
+        _joyA = bits;
+    }
 }
 
 void Cia::key(uint8_t row, uint8_t col, bool down)
@@ -61,7 +72,8 @@ uint8_t Cia::read(uint8_t reg)
 {
     switch (reg & 0x0f) {
     case 0x00:
-        return pins(_outA, _ddrA);
+        /* Control port 2 grounds PA0-4 when a direction is held. */
+        return static_cast<uint8_t>(pins(_outA, _ddrA) & ~_joyA);
     case 0x01: {
         /*
          * Keyboard matrix: port A selects a row by driving it low, a
@@ -69,8 +81,12 @@ uint8_t Cia::read(uint8_t reg)
          * pin can be pulled, an output keeps its level. Without a
          * pressed key in a selected row this is the plain port read,
          * so CIA2 (without a matrix) behaves as before.
+         *
+         * Control port 1 grounds PB0-4 the same way, which the scan
+         * sees as pressed columns in every row - the phantom keys of
+         * the real machine (see Cia::joystick).
          */
-        uint8_t value = pins(_outB, _ddrB);
+        uint8_t value = static_cast<uint8_t>(pins(_outB, _ddrB) & ~_joyB);
         const uint8_t selected = static_cast<uint8_t>(_ddrA & ~_outA);
         uint8_t pressed = 0;
         for (uint8_t row = 0; row < 8; ++row) {

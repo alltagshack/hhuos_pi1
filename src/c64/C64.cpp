@@ -1,5 +1,6 @@
 #include "c64/C64.hpp"
 
+#include "devices/Joystick.hpp"
 #include "devices/PIT.hpp"
 #include "devices/VESA.hpp"
 #include "exceptions/Calls.hpp"
@@ -91,6 +92,17 @@ void C64::restore()
 
 void C64::keyboard()
 {
+    /*
+     * The sticks are sampled once per frame, which doubles as their
+     * debounce: micro switches bounce for less than 5 ms, the next
+     * sample 20-50 ms later sees them stable. Port 2 grounds the
+     * column lines of CIA1 port A, port 1 the row sense lines of
+     * port B - like on the real machine, where port 1 can therefore
+     * read as phantom key presses (the reason the games use port 2).
+     */
+    _cia1.joystick(1, Joystick::read(1));
+    _cia1.joystick(2, Joystick::read(2));
+
     /* The sticky modifiers of the serial input, applied here. */
     if (_ctrlApplied != _ctrlHeld) {
         _ctrlApplied = _ctrlHeld;

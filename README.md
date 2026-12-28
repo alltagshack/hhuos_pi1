@@ -242,6 +242,7 @@ call, break, fault  system call / bluescreen tests
 c64, c64 off        start/stop the emulated C64 (display and keyboard)
 c64 regs, c64 dis   registers / disassembly of the emulated 6510
 c64 fps, c64 screen timing statistics / text screen on the console
+joy               raw states of the two joystick GPIO ports
 ```
 
 While the emulated C64 runs it takes the display and the keyboard.
@@ -270,6 +271,24 @@ Keys a single serial byte cannot carry reach the machine as well:
   **Ctrl+6 (0x1E) pulses RESTORE** on the NMI line. Each prints its
   state (`ctrl: on`) on the serial; in shell mode these bytes are
   ignored instead of ending up in the command line.
+
+Two digital joysticks can be wired to the GPIO header, one per C64
+control port (pin order up, down, left, right, fire, the switch
+closes to GND, input with pull-up, active low):
+
+```
+port 1 (shares the keyboard matrix, like on the real machine):
+  GPIO 17, 18, 22, 23, 24
+port 2 (the port most games use):
+  GPIO  5,  6, 12, 13, 16
+```
+
+The frame loop samples both sticks once per frame, which doubles as
+their debounce, and feeds them to CIA1 like the original hardware —
+port 1 therefore reads as phantom key presses while a direction is
+held, exactly as on a real C64, which is why games use port 2. `joy`
+prints the raw pin states for the wiring test; GPIO14/15 (serial
+console), 0/1 (ID EEPROM) and 2/3 (I2C) are never touched.
 
 ## Status
 

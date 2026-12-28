@@ -24,6 +24,7 @@
 #include "devices/Temperature.hpp"
 #include "devices/Revision.hpp"
 #include "devices/Clocks.hpp"
+#include "devices/Joystick.hpp"
 
 void Shell::clean () {
     /*
@@ -240,6 +241,7 @@ bool Shell::tryExecute () {
             "temp            print CPU temperature\n"
             "time 130912     set systime to 13:09 and 12sec\n"
             "ticks           measure tick, call and switch rates (1 second)\n"
+            "joy             raw states of the two joystick GPIO ports\n"
             "double -123.45  float operation test, doubles the value\n\n"
         );
     } else if (CharTool::equal(_line, "c64")) {
@@ -484,6 +486,16 @@ bool Shell::tryExecute () {
         VESA::me().print("cmp in us:   ").print(cmpDist, 10).print("\n");
         VESA::me().print("mode:        ").print(Scheduler::_mode, 10).print("\n");
         VESA::me().print("threads:     ").print(Scheduler::chain.size(), 10).print("\n");
+    
+    } else if (CharTool::equal(_line, "joy")) {
+        /*
+         * Raw pin states of the two control ports, for the wiring
+         * test before a game runs: 1 = switch open, 0 = pressed.
+         */
+        VESA::me().print("joy 1: ").print(Joystick::read(1), 16);
+        VESA::me().print("  joy 2: ").print(Joystick::read(2), 16);
+        VESA::me().print(
+            "  (bit 0-4: up down left right fire, 0 = pressed)\n");
     
     } else {
         result = false;

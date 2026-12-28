@@ -456,6 +456,18 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
   strongley-ordered Attribute — dort gehört das mitgedacht.
 - Offen: Pinbelegung gegen deine Stecker/Dosen bestätigen; ob ein
   oder zwei Sticks (der Code trägt beide von Anfang an).
+- Status: **umgesetzt** — `src/devices/Joystick.{hpp,cpp}` ( Pins
+  wie oben, einmalige Konfigurierung lazy beim ersten Lesen),
+  `Cia::joystick(port, bits)` erzwingt PA0-4/PB0-4 in den Port-
+  Reads, `C64::keyboard()` liest beide Sticks pro Frame, Shell-
+  Kommando `joy` zeigt die Rohwerte. QEMU liest schwebende Eingaben
+  ohne Pull-Up-Emulation als LOW (= alle Tasten gedrückt, was die
+  Matrix in Phantom-Tasten ertränkt und das Tippen legt — im E2E
+  reproduziert); deshalb wirft `Joystick::read` unmögliche Samples
+  (up+down oder left+right gleichzeitig, keine Federkreuz-Führung
+  kann das) als „kein Stick" ab. Auf Hardware löst der Pull-Up das
+  ohnehin, der Greifer greift dort nie. Erledigt, Hardware-Test
+  offen (Phase 7).
 
 ## 5a. Phase 7: Hardware-Verifikation (2026-12-28, /dev/ttyUSB0)
 
