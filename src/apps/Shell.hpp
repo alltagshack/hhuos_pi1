@@ -23,9 +23,14 @@ private:
 
     char _line[Shell_MAXLINE];
     /**
-     * _count is written by the Interact thread and read by the shell
-     * thread, so it has to be volatile: the compiler must not keep it in
-     * a register across the polling loop.
+     * Line buffer and queue in one: the input thread (Interact)
+     * appends characters at _count, the shell cuts at the first
+     * newline and executes. Characters that arrive while a line is
+     * executed stay behind the '\0' of that line and become the next
+     * line after clean(). _count is written by the input thread and
+     * read by the shell, so it has to be volatile; addChar(), del()
+     * and clean() additionally run with interrupts off, which keeps
+     * the other thread from being scheduled in between.
      */
     volatile int _count;
 

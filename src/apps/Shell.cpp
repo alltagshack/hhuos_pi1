@@ -12,6 +12,7 @@
 
 #include "exceptions/Dispatcher.hpp"
 #include "exceptions/Calls.hpp" // breakpoint() and "syscalls"
+#include "kernel/Critical.hpp"
 #include "libs/CharTool.hpp"
 #include "libs/Graphics.hpp"
 
@@ -31,8 +32,32 @@
 #include "libs/fonts/Font_sun_12x22.hpp"
 
 void Shell::clean () {
-    _line[0] = '\0';
-    _count = 0;
+    /*
+     * The executed line ends at the first '\0' (the cut of main()).
+     * Everything the input thread appended behind it - finished or
+     * partial lines - stays in the buffer and becomes the next line.
+     * The move has to be atomic against addChar(): interrupts off
+     * keeps the input thread from being scheduled in between.
+     */
+    CriticalSection critical;
+
+    int end = 0;
+    while (end < _count && _line[end] != '\0') {
+        ++end;
+    }
+    if (end >= _count) {
+        /* No executed line in the buffer: the line was too long. */
+        _line[0] = '\0';
+        _count = 0;
+        return;
+    }
+
+    /* Everything behind the '\0', including its terminator. */
+    const int rest = _count - end - 1;
+    for (int i = 0; i <= rest; ++i) {
+        _line[i] = _line[end + 1 + i];
+    }
+    _count = rest;
 }
 
 Shell::Shell () : Thread() {
@@ -44,9 +69,20 @@ Shell::Shell () : Thread() {
 
 void Shell::main () {
     for (;;) {
-        // endless loop tries to interpret _line inputs
-        if (_count > 0 && _line[_count-1] == '\n') {
-            _line[_count-1] = '\0';
+        /*
+         * Execute the first complete line. The input thread can append
+         * further lines while one is executed, so the cut is at the
+         * first newline and clean() keeps what is behind it.
+         */
+        int end = -1;
+        for (int i = 0; i < _count; ++i) {
+            if (_line[i] == '\n') {
+                end = i;
+                break;
+            }
+        }
+        if (end >= 0) {
+            _line[end] = '\0';
             tryExecute();
             clean();
         } else {
@@ -62,14 +98,20 @@ void Shell::main () {
 }
 
 void Shell::del () {
-    if (_count > 0) {
-        _count--;
-        _line[_count] = '\0';
+    {
+        /* Atomic against clean() and addChar(). */
+        CriticalSection critical;
+        if (_count > 0) {
+            _count--;
+            _line[_count] = '\0';
+        }
     }
     VESA::me().del();
 }
 
 void Shell::addChar (char c) {
+    /* Atomic against clean(), which moves the queued lines. */
+    CriticalSection critical;
     _line[_count]   = c;
     _line[_count+1] = '\0';
     /* order the line writes before the count update */
@@ -129,7 +171,7 @@ static uint16_t hexTo16 (const char * str) {
 
 bool Shell::tryExecute () {
     bool result = true;
-    if (_count > 0 && _line[_count-1] == '\n') _line[_count-1] = '\0';
+    /* The line is already cut at its first newline by main(). */
 
     if (CharTool::equal(_line, "help")) {
         VESA::me().clear();
@@ -168,7 +210,7 @@ bool Shell::tryExecute () {
             "rate            print ARM clockrate in MHz\n"
             "temp            print CPU temperature\n"
             "time 130912     set systime to 13:09 and 12sec\n"
-            "ticks           measure the scheduler tick rate (1 second)\n"
+            "ticks           measure tick, call and switch rates (1 second)\n"
             "double -123.45  float operation test, doubles the value\n\n"
         );
     } else if (CharTool::equal(_line, "c64")) {
@@ -442,7 +484,7 @@ bool Shell::tryExecute () {
     }
     
     VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::black);
-    clean();
+    /* clean() runs in main() after this, it keeps queued input. */
 
     return result;
 }
