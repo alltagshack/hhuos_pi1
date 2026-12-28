@@ -15,6 +15,9 @@ private:
     void operator=(const PIT&) = delete;
 
     unsigned int _timerInterval;
+    unsigned int _subTick;    ///< interrupts until the system time advances
+    unsigned int _nextCompare; ///< scheduled match of the comparator
+    unsigned long _triggers;  ///< comparator matches since plugin
 
 public:
     enum ADDR {
@@ -31,7 +34,8 @@ public:
     enum CONFIG {
         SPI = 35,              ///< flat IRQ number on the BCM2835 LIC
         MASKBIT = 3,
-        INTERVALL = 10000,     ///< 10 ms between interrupts
+        INTERVALL = 10000,     ///< 10 ms between system time increments
+        SCHEDINTERVALL = 2000, ///< 2 ms between scheduler preemptions
         COMPAREADDR = ADDR::Compare3
     };
 
@@ -50,11 +54,17 @@ public:
      */
     bool delay(unsigned int ms);
 
-    /// Getter for the PIT interval.
+    /**
+     * Getter for the system time interval.
+     * The system time keeps its 10 ms granularity no matter how
+     * often the scheduler preempts: delay(), stampToTime(),
+     * snooze() and the apps count on it.
+     * @return microseconds between two system time increments
+     */
     int interval();
 
     /**
-     * Setter for the PIT interval.
+     * Setter for the comparator interval (the preemption rate).
      * Attention: the thread run time (ps command) is not converted!
      * @param us new timespan in microseconds between PIT interrupts
      * @param usDelay optional first delay for the comparator
@@ -77,6 +87,9 @@ public:
 
     /// Set the compare value at which an IRQ is fired.
     void comparatorSet(unsigned int val);
+
+    /// Comparator matches since plugin() (diagnostics for "ticks").
+    unsigned long triggers() const { return _triggers; }
 
     /// Clear the PIT event bit.
     void statusClear();

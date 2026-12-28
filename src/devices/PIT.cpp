@@ -7,14 +7,16 @@
 
 int PIT::interval()
 {
-    return PIT::_timerInterval;
+    /* The granularity of OS::systime, not the comparator interval. */
+    return PIT::CONFIG::INTERVALL;
 }
 
 void PIT::intervalSet(unsigned int us, unsigned int usDelay)
 {
     /* The system timer counts in 1 us steps. */
     _timerInterval = us;
-    comparatorSet(counter() + us + usDelay);
+    _nextCompare = counter() + us + usDelay;
+    comparatorSet(_nextCompare);
 }
 
 bool PIT::delay(unsigned int ms)
@@ -75,19 +77,51 @@ void PIT::statusClear()
 
 void PIT::plugin()
 {
-    intervalSet(CONFIG::INTERVALL);
+    /*
+     * The comparator runs at the scheduler preemption rate, the
+     * first match comes right after the interrupts are enabled, so
+     * the threads added in kernel_main() are picked without a one
+     * second wait.
+     */
+    intervalSet(CONFIG::SCHEDINTERVALL, 0);
+    _subTick = 0;
+    _triggers = 0;
     _id = Dispatcher::assign(PIT::CONFIG::SPI, me());
     statusClear();
 }
 
 void PIT::trigger()
 {
-    /* Every 10 ms the system time increments. */
-    OS::systime++;
+    ++_triggers;
+    /*
+     * The scheduler preempts every 2 ms, so even a thread that does
+     * not yield only holds a slice for that long. The system time
+     * keeps its 10 ms steps: delay(), stampToTime(), snooze() and
+     * the apps are built on them.
+     */
+    if (++_subTick >= CONFIG::INTERVALL / CONFIG::SCHEDINTERVALL) {
+        _subTick = 0;
+        OS::systime++;
+    }
     Scheduler::switchover();
 
-    const unsigned int nextval =
-        Peripherals::read32(PIT::ADDR::LOW) + _timerInterval;
-    comparatorSet(nextval);
+    /*
+     * The next match follows the schedule of the comparator instead
+     * of the moment this handler ran: delivering the interrupt costs
+     * a fixed slice (about 70 us under the yield load), and at a 2 ms
+     * interval that was enough to slow the system time down by three
+     * percent. When the handler runs at or past the scheduled slot -
+     * a print locks the interrupts for milliseconds - the schedule is
+     * taken up a full interval from now: a match programmed close to
+     * "now" could fire before the status bit of this interrupt is
+     * cleared and would then be cleared away with it, and the PIT
+     * would be silent until the counter wraps.
+     */
+    _nextCompare += _timerInterval;
+    const unsigned int now = counter();
+    if (static_cast<int>(now - _nextCompare) >= 0) {
+        _nextCompare = now + _timerInterval;
+    }
     statusClear();
+    comparatorSet(_nextCompare);
 }
