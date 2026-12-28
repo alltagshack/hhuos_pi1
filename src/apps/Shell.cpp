@@ -459,6 +459,7 @@ bool Shell::tryExecute () {
         unsigned long systimeStart = OS::systime;
         unsigned long callStart = Calls::callCount;
         unsigned long switchStart = Scheduler::switchCount;
+        unsigned long trigStart = PIT::me()->triggers();
         unsigned int counterStart = PIT::me()->counter();
         while (PIT::me()->counter() - counterStart < 1000000) {
         }
@@ -466,10 +467,15 @@ bool Shell::tryExecute () {
         const unsigned long tickDelta = OS::systime - systimeStart;
         const unsigned long callDelta = Calls::callCount - callStart;
         const unsigned long switchDelta = Scheduler::switchCount - switchStart;
+        const unsigned long trigDelta = PIT::me()->triggers() - trigStart;
+        const int cmpDist = static_cast<int>(
+            PIT::me()->comparator() - PIT::me()->counter());
 
         VESA::me().print("ticks/s:     ").print(tickDelta, 10).print("\n");
         VESA::me().print("calls/s:     ").print(callDelta, 10).print("\n");
         VESA::me().print("switches/s:  ").print(switchDelta, 10).print("\n");
+        VESA::me().print("triggers/s:  ").print(trigDelta, 10).print("\n");
+        VESA::me().print("cmp in us:   ").print(cmpDist, 10).print("\n");
         VESA::me().print("mode:        ").print(Scheduler::_mode, 10).print("\n");
         VESA::me().print("threads:     ").print(Scheduler::chain.size(), 10).print("\n");
     
