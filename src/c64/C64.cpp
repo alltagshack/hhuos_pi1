@@ -121,19 +121,21 @@ void C64::main()
         _screen.render(_mem, _vic, _cia2.portA());
 
         /*
-         * The work time only counts frames the scheduler did not
-         * interrupt; a slice gap in between would look like slow work.
+         * The work phase in wall time, preempted pauses included:
+         * with a 2 ms tick the old rule (only frames without a slice
+         * gap) skipped every frame and the average stayed 0. The
+         * overrun flag keeps its meaning - the work itself did not
+         * fit into the frame budget.
          */
-        if (_switches == sw) {
-            const unsigned work = PIT::me()->counter() - start;
-            _winWorkSum += work;
-            if (work > _winWorkMax) {
-                _winWorkMax = work;
-            }
-            if (work > FRAME) {
-                ++_winOverruns;
-            }
-        } else {
+        const unsigned work = PIT::me()->counter() - start;
+        _winWorkSum += work;
+        if (work > _winWorkMax) {
+            _winWorkMax = work;
+        }
+        if (work > FRAME) {
+            ++_winOverruns;
+        }
+        if (_switches != sw) {
             ++_winPreempted;
         }
         ++_winFrames;
