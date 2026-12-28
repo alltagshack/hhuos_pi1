@@ -1,0 +1,352 @@
+# Plan: Timing & Eingabe-Latenz — überarbeitete Fassung
+
+Kern dieses Plans: die zwei gemeldeten Symptome (langsames Cursor-Blinken,
+hohe Eingabe-Verzögerung) beheben, mit Messbarkeit und automatisierter
+Verifikation. Dazu die weiteren Ideen (Frame-Wait-Yield, E2E-Harness im
+Repo, kürzerer Scheduler-Tick) und ein Backlog mit den offenen
+Architektur-/Roadmap-Ideen.
+
+## 1. Symptom
+
+- Der BASIC-Cursor blinkt sehr langsam (erwartet: Toggle alle **333 ms** =
+  20 IRQs bei 60 Hz).
+- Seriell getippte Zeichen brauchen **~1 s und mehr**, bis sie auf dem
+  C64-Screen erscheinen.
+- Beobachtet auf **echter Pi1-Hardware**.
+
+## 2. Analyse (Befund)
+
+### 2.1 Hauptursache: Round-Robin-Slice-Diebstahl — der C64-Thread bekommt nur ~1/3 CPU
+
+- `src/c64/C64.cpp:62-88` — Frameschleife: 19656 µs Arbeit (Step-Loop +
+  Render), danach Busy-Wait auf `PIT::counter()` bis zum Frame-Deadline.
+  Korrektes Pacing **nur, wenn der Thread im Frame-Fenster wirklich CPU
+  bekommt**.
+- `src/threads/Scheduler.cpp:131-190` + `src/devices/PIT.hpp:34` —
+  preemptives Round-Robin, Tick = **10 ms**. Jeder lauffähige Thread
+  bekommt pro Runde genau ein 10-ms-Slice.
+- `src/apps/Shell.cpp:45-53` (`Shell::main`) und `src/apps/Interact.cpp:16-120`
+  (`Interact::main`) laufen in Endlos-**Spin-Schleifen ohne je zu yielden**
+  → immer lauffähig. Zusammen mit dem C64-Thread (ebenfalls immer
+  lauffähig) sind das **3 Threads**.
+- Folge: Der C64 erhält ~1/3 der Wandzeit. Die Warteschleife bemerkt das
+  Frame-Deadline nur in ihrem eigenen Slice → jedes Frame dehnt sich auf
+  **~30 ms** (eine volle Round-Robin-Runde) → **~0.65x Echtzeit**
+  (schlimmer, wenn die Arbeitszeit > 10 ms ist und mehrere Slices braucht).
+
+### 2.2 Blinkrate skaliert direkt mit der Geschwindigkeit
+
+- KERNAL `$ea38-$ea3e`: `DEC $cd` / `LDA #$14` / `STA $cd` → Cursor-Toggle
+  alle 20 IRQs. Bei korrektem 60-Hz-IRQ-Takt (emuliert gemessen: ~16632
+  Zyklen/IRQ) = 333 ms. Die emulierte IRQ-Rate ist also in Ordnung —
+  **zu langsame Wanduhr = zu langsames Blinken**.
+
+### 2.3 Struktuelle Verzögerung: 118 ms pro Zeichen
+
+- `src/c64/C64.hpp:79-80` — `HOLD = 4` + `GAP = 2` Frames = 6 × 19.656 ms
+  = **118 ms/Zeichen** bei 1x (bei 0.65x: ~180 ms). Eine 11-stellige Zeile
+  braucht so ~1-2 s, bis das letzte Zeichen erscheint.
+
+### 2.4 Modell der Verbesserung
+
+| Metrik | vorher (Modell) | nachher (Ziel) |
+|---|---|---|
+| fps (`c64 fps`) | ~25–34 | 50 |
+| IRQ/s | ~40 | 60 |
+| Cursor-Toggle | ~500 ms+ | 333 ms |
+| Abstand zweier Zeichen | ~180 ms | 59 ms |
+| 11-Zeichen-Zeile komplett | ~2 s | < 1 s |
+| Input-Polling-Intervall | ≤ 10 ms (nur Tick) | µs (yieldende Rotation) |
+
+## 3. Zielkriterien
+
+- `c64 fps` in QEMU: **fps ≈ 50, irq/s ≈ 60, overruns 0**.
+- Zwei Screendumps ~300 ms nach READY: Cursor-Zelle des C64 toggelt.
+- Tipp-Test: Zeile bei +1.0 s vollständig auf dem Screen (`c64 screen`
+  liest den Screen-RAM über die Serial zurück), Antworten korrekt.
+- `make test` grün (1642 + 874) und `make e2e` grün.
+- Hardware-Bestätigung per `c64 fps` auf dem Pi1 (Phase 7).
+
+## 4. Umsetzung
+
+### Phase 0 — Instrumentierung: `c64 fps` + `c64 screen`
+
+**`src/c64/C64.hpp` / `C64.cpp`:**
+- Public `struct Stats { fps, irq, workAvg, workMax, overruns, preempted, valid; }`
+  + `Stats stats() const` (Kopie des letzten abgeschlossenen
+  1-Sekunden-Fensters); `_stats.valid = false` im Konstruktor.
+- In `main()` pro Frame erfassen:
+  - **Arbeitzeit**: `PIT::counter()` um Step-Loop + Render.
+  - **Saubere Messung**: nur wenn sich `_switches` (public, `Thread.hpp:35`)
+    während der Arbeit **nicht** geändert hat (Thread wurde nicht mitten in
+    der Arbeit gewechselt); sonst als `preempted` zählen (verhindert falsche
+    Overruns durch Slice-Grenzen).
+  - **Overrun**: `work > FRAME` (nur aus sauberen Frames).
+  - **IRQ/s**: aufsteigende Flanke von `_cia1.irq() || _vic.irq()` im
+    Step-Loop zählen (= Jiffies, bei 1x = 60/s).
+  - Alle 1 s Wandzeit: Fenster in `_stats` kopieren, Zähler zurücksetzen.
+
+**Neues Shell-Kommando `c64 screen`:**
+- Dump des C64-Screen-RAM (40×25, Screen-Base wie `Screen::render` aus
+  VIC `$D018` bestimmt) als Text über `VESA::print` → Serial-Spiegel.
+  Screen-Codes nach ASCII (A–Z = 1–26, Digits 0x30–0x39, 0x20 = Space).
+- Zweck: Debugging auf Distanz **und** die automatisierte E2E-Verifikung
+  (die BASIC-Antwort erscheint nur auf dem C64-Screen, nicht auf Serial).
+
+**`src/apps/Shell.cpp`:**
+- Branches `CharTool::equal(_line, "c64 fps")` und `"c64 screen"` neben
+  `c64 off`/`c64 regs`/`c64 dis`; `c64 fps` gibt z. B. aus
+  `fps 33 irq 40/s` / `work avg 5100 max 9800 us overruns 0 preempted 12`.
+- Help-Text um beide Kommandos ergänzen.
+- Hinweis: Während der C64 läuft (`display(false)`), spiegelt
+  `VESA::print` jeden Text an den Serial-Port (`src/devices/VESA.cpp:348`)
+  → automatisch auslesbar.
+
+**Baseline-Messung vor Phasen 2–4** (QEMU, `--report`-Modus des Harness):
+erwartet **fps ≈ 33, irq/s ≈ 40** (bestätigt die Diagnose; tiefer, wenn die
+Arbeitszeit > 10 ms pro Slice ist).
+
+### Phase 1 — E2E-Harness im Repository
+
+Neu: **`tests/e2e_c64.py`** + Makefile-Ziel **`make e2e`** — der
+QEMU-Test wird Teil des Repos statt Einmal-Skript in `/tmp`.
+
+- Startet QEMU headless, z. B.
+  `qemu-system-arm -M raspi1ap -m 512 -display none -serial tcp:… -monitor tcp:… -kernel kernel.elf`
+  (Flags analog zum bestehenden `qemu`-Ziel, Makefile:49-51).
+- Synchronisation über den Serial-Spiegel (Boot-Banner `hhuOS`, Echos);
+  **keine festen Schlafzeiten**, wo es geht — READY wird per
+  `c64 screen` abgefragt, bis `READY.` erscheint (Hinweis: der erste
+  PIT-Tick kommt durch `intervalSet`-usDelay erst ~1 s nach `plugin()`,
+  siehe Phase 6).
+- Ablauf: Boot → `c64` → `~~` → poll `c64 screen` bis READY → `c64` →
+  Zeile tippen → `~~` → `c64 screen` (Assertion) → `c64 fps` (Assertion) →
+  Screendumps für den Blink-Check.
+- Zwei Modi: `--report` (nur ausgeben, für die Baseline **vor** den Fixes)
+  und `--assert` (hart, für die finale Verifikation).
+- Assertions (hart): `fps ≥ 45`, `irq` 55–65, `overruns 0`;
+  `c64 screen` enthält `PRINT 88+11` und `99` sowie `?"HI"` → `HI`;
+  zwei Screendumps ~300 ms auseinander unterscheiden sich (Cursor blinkt);
+  `ticks/s: 100` (systime intakt).
+- Screenshots: `screendump` (PPM); für den Blink-Check reicht Byte-Vergleich
+  der beiden Dateien, für die Sichtprüfung konvertieren (ImageMagick).
+
+### Phase 2 — Idle-Yield (Hauptfix)
+
+Mechanik (geprüft): `Calls::calling(Calls::ID::YIELD)` → `svc #2` →
+`YieldCall::trigger` (`src/threads/YieldCall.hpp:39-43`) setzt
+`Scheduler::_mode = RUNNING` und ruft `Scheduler::switchover()` → der
+yieldende Thread wandert ans Ende der Round-Robin-Chain. Verdrahtet in
+`Scheduler::init()`, funktioniert von jedem Thread.
+
+- **`Shell::main`** (`src/apps/Shell.cpp:45-53`): im Else-Zweig (keine
+  komplette Zeile) `Calls::calling(Calls::ID::YIELD);` +
+  `#include "exceptions/Calls.hpp"`.
+- **`Interact::main`** (`src/apps/Interact.cpp:16-120`):
+  - Eingabe-Zweig von `if (OS::serial->readReady())` auf **`while`**
+    (FIFO in einem Durchlauf leeren; `readReady()` fragt direkt das
+    HW-Flag ab, `UART0.cpp:127-130`).
+  - Am Ende jeder Iteration (nach den Cursor-Blink-Zeilen)
+    `Calls::calling(Calls::ID::YIELD);`.
+
+**Effekt:** Rotation wird Shell (µs) → Interact (µs) → C64 (bis zum
+nächsten Tick) → … → der C64 bekommt **~99% CPU** → Frame ≈ 19.656 ms →
+**1x Echtzeit**. Laufende Befehle (`tryExecute`) bleiben preemptiv.
+
+### Phase 3 — Frame-Wait yielden (C64)
+
+In `C64::main` die Warteschleife statt reinem Spinning:
+
+```cpp
+while (PIT::me()->counter() - start < FRAME) {
+    Calls::calling(Calls::ID::YIELD);
+}
+```
+
+- **Nutzen:** Während der Frame-Idle-Zeit rotiert die Chain schnell →
+  Shell/Interact werden im µs-Bereich gepollt statt nur beim 10-ms-Tick
+  (Input-Latenz sinkt weiter, Serial-FIFO wird häufiger geleert); kein
+  MMIO-Busy-Wait.
+- **Kosten:** Die Rotation läuft während der Wartezeit auf Hochtouren
+  (~3 Switches pro Runde). Prüfen mit `ticks` (`switches/s`): explodiert
+  die Zahl messbar und kostet spürbar CPU (QEMU-Messung), die Yield-Schleife
+  drosseln (z. B. alle ~100 µs yielden). Deadline-Genauigkeit bleibt
+  erhalten (geprüft wird pro Runde).
+- Wechselt die Thread-Arbeit nicht (Wert wird **vor** der Schleife
+  gemessen) → `c64 fps`-Statistik bleibt sauber.
+
+### Phase 4 — Pro-Zeichen-Zeit halbieren (HOLD/GAP)
+
+- `src/c64/C64.hpp`: **`HOLD 4 → 2`, `GAP 2 → 1`** (39.3 + 19.7 =
+  **59 ms/Zeichen**).
+- Kommentar aktualisieren:
+  - `keyboard()` ändert die Matrix nur zwischen den Frames
+    (`C64.cpp:69`, außerhalb der Step-Schleife) → Matrix ist während
+    SCNKEY stabil, der Doppel-Lese-Debounce (innerhalb eines Scans) geht
+    immer glatt.
+  - CIA-Timer-Scan alle ~16.4 ms; Pigeonhole: jedes Intervall >
+    Scanperiode enthält ≥1 Scan → 2 Frames gedrückt = ≥2 Scans, 1 Frame
+    Pause = ≥1 Scan, der den Release sieht (`$CB` zurückgesetzt → doppelte
+    Buchstaben gehen nicht verloren).
+- **README mitziehen** (`README.md:236-238`: "for four frames and
+  releases it for two" → neue Werte + Begründung).
+- **Kontingenz:** Zeigt die E2E verlorene Zeichen → `GAP` auf 2
+  zurücksetzen (79 ms/Zeichen) und erneut testen.
+
+### Phase 5 — QEMU-Verifikation komplett
+
+- `make e2e --assert` grün (fps/irq/Typing/Blink/Regression: `~~`,
+  `c64 off`, Shell-Kommandos).
+- `make test` grün (1642 + 874; Host-Tests steuern die CIA direkt und
+  bauen `C64.cpp` nicht mit → von HOLD/GAP/Yield nicht betroffen).
+- `ticks`-Sichtprüfung: `ticks/s: 100`, `switches/s` im erwarteten Bereich
+  (nach Phase 3 evtl. hoch — siehe Drosselungs-Notiz in Phase 3).
+
+### Phase 6 — Scheduler-Tick verkürzen (Resilienz)
+
+Ziel: selbst wenn mal ein Thread nicht yieldet, maximal **2 ms**
+Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität**
+— davon hängen `PIT::delay()`, `stampToTime()` (100/s), der Interact-Cursor
+(`now+25`), `snooze()`, das `time`-Kommando und `ps` ab.
+
+- `src/devices/PIT.cpp`:
+  - `CONFIG::INTERVALL = 10000` bleibt die **systime**-Granularität:
+    `interval()` liefert weiter 10000 (die `delay()`-Formel
+    `(ms*1000)/interval()` rechnet gegen `OS::systime`).
+  - Neu `CONFIG::SCHEDINTERVALL = 2000` für den Comparator:
+    `plugin()` ruft `intervalSet(CONFIG::SCHEDINTERVALL)`; `trigger()`
+    re-armt mit `_timerInterval` (2000) und zählt Sub-Ticks:
+    `if (++_subTick == 5) { _subTick = 0; OS::systime++; }`,
+    `Scheduler::switchover()` weiterhin bei jedem Trigger.
+  - Alle `interval()`-Aufrufe prüfen (bisher nur `PIT::delay`).
+- Kosten: 500 IRQs/s + 500 Switches/s ≈ <1 % auf dem Pi1.
+- Optional mit drin: `plugin()` setzt den ersten Compare bisher mit
+  `usDelay = 1000000` → der erste Tick kommt erst ~1 s nach `plugin()`
+  (maskiert, solange der Boot länger dauert). Für deterministisches Boot
+  auf `0` setzen — im E2E als “Banner bis Shell reagiert”-Messung prüfen.
+- Nach dieser Phase erneut `make e2e` laufen lassen (Tick-Erwartungen in
+  `ticks`/`c64 fps` gegenprüfen).
+
+### Phase 7 — Hardware-Bestätigung (durch dich)
+
+- Image bauen/deployen, auf dem Pi1: `c64` → tippen (Gefühl) → `~~` →
+  `c64 fps` → Werte durchgeben. Erwartung: **fps 50 / irq 60 /
+  overruns 0**, Cursor normal, Zeilen fliegen sofort ein.
+- `ticks` auf Hardware: `ticks/s: 100`, `switches/s` notieren.
+
+### Phase 8 — Kontingenz: Frame-Arbeit zu langsam (nur wenn nötig)
+
+- Signal: `overruns > 0` (oder `preempted` hoch) **trotz** der Yield-Fixes
+  → die Pi1 schafft die 19656 µs Arbeit nicht in 19656 µs.
+- Dann an den `c64 fps`-Zahlen profilieren (workAvg/workMax) und z. B.:
+  - Dispatch in `Cpu6510::step`/`Opcodes` beschleunigen (Jump-Table /
+    computed goto, Hot-Paths inline),
+  - `Memory::read/write`-Banking auf eine **Regionentabelle**
+    (16 × 4 KiB, neu gesetzt bei `$01`-Änderung) umstellen — siehe Idee C
+    in Abschnitt 5,
+  - CIA/VIC-`tick` nur bei laufenden Timern,
+  - Render-Scan nur bei geändertem Screen/VIC (aktuell schon gediffed,
+    nur der 1000-Zellen-Scan läuft pro Frame).
+- **Erst nach Messung entscheiden** — separater Follow-up-Auftrag.
+
+## 5. Weitere Ideen (Backlog, zur Abwägung)
+
+### A. Das OS rund um den Emulator schlanker machen
+
+- **Beobachtung:** `help` listet Funktionen, die für den Emulator-Zweck
+  keinen Sinn machen (`graph`, `ant`, `worm`, `turmite`, `clock`,
+  `scrollup`, `vesa`, `font`, `double`, …). Das OS bietet mehr, als eine
+  C64-Appliance braucht.
+- **Optionen:**
+  1. `help` unterteilen (`help c64` zeigt nur den relevanten Satz) —
+     minimaler Aufwand, keine Funktionen verloren.
+  2. Kompilierprofil (`CONFIG_MINIMAL`), das die Grafik-/Test-Apps weglässt
+     — Präzedenz: Commit `c5abd64` (“Drop the demo and test apps …”).
+  3. Apps dauerhaft entfernen (richtungsweisend, braucht Entscheidung).
+- **Nutzen:** kleineres Image, weniger Threads/Code im Weg, “Appliance”-
+  Gefühl; die Shell bleibt fürs Debuggen erhalten.
+- Priorität: niedrig (nice-to-have), unabhängig vom Kernplan.
+
+### B. Shell aufgeben und die BASIC-Shell nutzen
+
+- **Idee:** Boot direkt in den C64 (Auto-Start `c64`), Eingabe nur noch
+  über BASIC — die Shell entfällt als sichtbare Zwischenschicht.
+- **Konflikt (bewusst vom User genannt):** Debugging wäre weg —
+  `c64 regs/dis/fps/screen`, `kill`, `ps`, `mem`, `call/break/fault`.
+- **Lösungsansätze zur Abwägung:**
+  1. Mini-Debug-Monitor hinter `~~` (nur die `c64 …`- und
+     Diagnose-Kommandos) statt der vollen Shell.
+  2. Shell optional per Kompilierflag; Bluescreen bleibt kernseitig und
+     funktioniert ohnehin ohne Shell (`q` zurück).
+  3. Auto-Start mit `~~`-Rückweg: im Normalbetrieb sieht man nur den C64,
+     Debuggen bleibt einen Tilde-Tastendruck entfernt.
+- Status: **Diskussionspunkt**, kein Teil der Kern-Umsetzung.
+
+### C. Adressraum des Pi 1:1 auf den Emulator abbilden (Prefix)
+
+- **Idee:** Das OS arbeitet ohne MMU — man könnte die C64-Adressen um ein
+  Prefix erweitern (`piAddr = PREFIX | c64Addr`) und den 64-KiB-Bereich
+  fest im Pi-Adressraum verankern: direkter Load/Store statt
+  Übersetzungslogik.
+- **Nutzen:**
+  1. Sehr schnelle Speicherzugriffe → Kandidat für Phase 8 (Performance).
+  2. Debugger/Dumps/QEMU-Monitor können den C64-Speicher direkt an einer
+     festen Adresse ansprechen (`xp`), DMA-artige Inspektion.
+  3. Klare Trennung: der Emulator-Speicher ist ein sichtbarer Block.
+- **Einschränkung:** Das **Banking bleibt nötig** (Basic/Kernal/Char/IO
+  über `$01`/PLA) — ohne MMU ist das nicht per Seiten-Offset zu lösen.
+  Umsetzung daher als **Regionentabelle**: 16 Einträge × 4 KiB, die bei
+  `$01`-Änderung neu gesetzt werden → `read(addr)` = 2 Loads statt
+  Banken-Branches; das Prefix sichert die feste Pi-Basisadresse.
+- Status: Architektur-Idee; speist Phase 8 und macht `c64 screen`/Dumps
+  einfacher. Vor einer Umsetzung kurze Messung, ob der Speicherzugruck
+  überhaupt der Engpass ist.
+
+## 6. M4/M5-Ausblick (Roadmap)
+
+- **Video (M4):** Bitmap-Modus, Sprites, Multicolor-Text in
+  `Screen::render` (aktuell nur Textzellen). Abhängig von stabilem
+  Timing — ohne Echtzeit flackert Bildmaterial genauso wie heute der
+  Cursor.
+- **PRG-Laden (M4):** `load <file.prg>` aus der RAM-Disk; `prg/` enthält
+  bereits 18 Spiele/Demos. Baut auf der fertigen Tastatur-Kette auf.
+- **SD/FAT (M4, optional):** ersetzt die eingebettete RAM-Disk.
+- **Sound (M5):** SID + PWM-Audio. **Braucht stabile Echtzeit als
+  Voraussetzung** — der Timing-Fix hier ist damit indirekt Vorarbeit.
+- Reihenfolge-Empfehlung: erst dieser Plan (Phase 0–7), dann M4-Video/PRG.
+
+## 7. Doku-Updates (bei den jeweiligen Phasen mitziehen)
+
+- `README.md` Shell-Kommandos: `c64 fps`, `c64 screen` ergänzen.
+- `README.md:236-238` Tastaturpfad: Vier/Zwei-Frames-Text auf
+  HOLD/GAP neue Werte umstellen.
+- `README.md` “Run”: `make e2e` dokumentieren.
+- `PLAN.md` bleibt unverändert (Milestones); dieser Plan lebt als eigene
+  Datei daneben.
+
+## 8. Commit-Reihenfolge (Vorschlag)
+
+1. `c64 fps` + `c64 screen` inkl. Help-Text (Phase 0) — Baseline messen.
+2. `tests/e2e_c64.py` + `make e2e` im `--report`-Modus (Phase 1).
+3. Yield in `Shell::main`/`Interact::main` (Phase 2).
+4. Frame-Wait-Yield in `C64::main` (Phase 3).
+5. `HOLD`/`GAP` + README-Text (Phase 4).
+6. Harness auf `--assert` umstellen, grün (Phase 5).
+7. Scheduler-Tick 2 ms (Phase 6).
+8. Hardware-Bericht (Phase 7) → Entscheidung über Phase 8.
+
+## 9. Risiken
+
+- Yield-Kette: `Calls::calling(YIELD)` wird bisher nur per `call x`
+  getestet — E2E deckt den echten Gebrauch ab; bei Problemen zuerst den
+  Shell-Yield isoliert revertieren.
+- Frame-Wait-Yield: hohe `switches/s` → bei Bedarf drosseln (Phase 3).
+- HOLD/GAP zu aggressiv → verlorene Tasten → Kontingenz GAP=2.
+- Scheduler-Tick: `interval()`/`systime`-Kopplung ist heikel — nur
+  Comparator und Sub-Tick-Zähler ändern, `interval()` weiter 10000;
+  danach `ticks`, `time`, `ps`, Clock-Verhalten gegenprüfen.
+- `while (readReady())` in Interact: bei Dauer-Stream (Paste deutlich
+  größer als das 16-Byte-FIFO) kann Interact lange durchlaufen —
+  interaktives Tippen (~10 Z/s) ist unkritisch.
+- QEMU ≠ Hardware: Der Round-Robin-Bug ist umgebungsunabhängig (QEMU
+  reproduziert ihn); die finale Bestätigung liefert `c64 fps` auf dem Pi1.
