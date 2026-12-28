@@ -14,7 +14,7 @@ The project combines three code bases:
   the C64 memory map. The Arduino version is limited by its tiny RAM;
   this project uses a flat 64 KiB C64 address space instead.
 
-![works on real Pi1 and qemu](Screenshot.jpg)
+![Emulation works on real Pi1 and qemu](Screenshot.jpg)
 
 ## Related projects
 
