@@ -1,6 +1,7 @@
 #include "OS.hpp"
 #include "devices/Serial.hpp"
 #include "devices/VESA.hpp"
+#include "exceptions/Calls.hpp"
 #include "libs/Font.hpp"
 
 #include "apps/Shell.hpp"
@@ -22,7 +23,13 @@ void Interact::main() {
 
         OS::serial->loadOutputFifo();
 
-        if (OS::serial->readReady()) {
+        /*
+         * Drain the fifo in one go: with the frame wait of the
+         * machine yielding, this thread is visited again within a
+         * few microseconds, but a burst of input must not sit in the
+         * 16 byte fifo of the UART meanwhile.
+         */
+        while (OS::serial->readReady()) {
             unsigned char ch = OS::serial->read();
             if (ch == '\r') {
                 ch = '\n'; // makes shell working on raspbootcom input!!!
@@ -117,5 +124,12 @@ void Interact::main() {
             y = y * font.height() +1;
             VESA::me().drawString(font, x, y, bg, CURSOR, 1);
         }
+
+        /*
+         * Idle: give the CPU back, like Shell::main does. The
+         * scheduler brings this thread around at the next turn, the
+         * serial input is polled often enough that way.
+         */
+        Calls::calling(Calls::ID::YIELD);
     }
 }

@@ -138,8 +138,11 @@ void C64::main()
         }
         ++_winFrames;
 
-        /* Wait until the frame has taken its 19656 microseconds. */
+        /* Wait until the frame has taken its 19656 microseconds. The
+         * wait yields instead of spinning, so shell and input thread
+         * keep getting their turns while the machine is idle. */
         while (PIT::me()->counter() - start < FRAME) {
+            Calls::calling(Calls::ID::YIELD);
         }
 
         /*

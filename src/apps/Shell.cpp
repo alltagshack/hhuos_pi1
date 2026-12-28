@@ -49,6 +49,14 @@ void Shell::main () {
             _line[_count-1] = '\0';
             tryExecute();
             clean();
+        } else {
+            /*
+             * Idle: give the CPU back. Without this yield the loop
+             * would spin and take a full scheduler slice in every
+             * round robin turn, which cuts the emulated C64 down to
+             * a third of its frame rate (see PLAN-timing.md).
+             */
+            Calls::calling(Calls::ID::YIELD);
         }
     }
 }
