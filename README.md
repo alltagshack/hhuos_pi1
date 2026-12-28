@@ -247,8 +247,9 @@ While the emulated C64 runs it takes the display and the keyboard.
 Every character typed on the serial console (Return and Backspace
 included) goes through `Shell::toC64` into the key queue of the
 machine, where the frame loop presses it into the CIA1 keyboard matrix
-for four frames and releases it for two, so the KERNAL's scan in the
-system interrupt picks the key up exactly like on a real C64. Two
+for two frames and releases it for one, so the KERNAL's scans in the
+system interrupt (about 60 per second, the matrix is stable between
+two frames) pick the key up exactly like on a real C64. Two
 tildes (`~~`, the one key the C64 does not have) hand the keyboard
 back to the shell, `c64` returns it to the machine, `c64 off` stops
 both. Characters the matrix has no key for are dropped.

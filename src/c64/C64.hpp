@@ -95,14 +95,17 @@ private:
     /*
      * The key queue: the input thread writes it (Shell::toC64),
      * the frame loop presses one entry after the other. The KERNAL
-     * scans the matrix in its IRQ about 60 times per second and
-     * wants to see a change twice, so a key stays down for 4 frames
-     * (~80 ms) and is released for 2 frames before the next one;
-     * without the pause a repeated letter would look like one long
-     * key press and get lost.
+     * scans the matrix in its IRQ about 60 times per second (every
+     * ~16.4 ms) and reads each row twice inside one scan. The matrix
+     * is stable between two frames, because keyboard() only runs
+     * outside the step loop. So two frames down guarantee two scans
+     * that see the press and one frame of pause guarantees a scan
+     * that sees the release - without it a repeated letter would
+     * look like one long key press and get lost. 59 ms per
+     * character instead of 118 ms.
      */
-    static constexpr uint8_t HOLD = 4;   ///< frames a key is down
-    static constexpr uint8_t GAP = 2;    ///< frames between two keys
+    static constexpr uint8_t HOLD = 2;   ///< frames a key is down
+    static constexpr uint8_t GAP = 1;    ///< frames between two keys
     static constexpr uint8_t QLEN = 32;  ///< entries, a power of two
     static constexpr uint8_t LSHIFT_ROW = 1; ///< the shift key of
     static constexpr uint8_t LSHIFT_COL = 7; ///< KeyPos::shift
