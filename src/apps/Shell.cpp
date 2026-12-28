@@ -25,12 +25,6 @@
 #include "devices/Revision.hpp"
 #include "devices/Clocks.hpp"
 
-#include "libs/Font.hpp"
-#include "libs/fonts/Font_4x6.hpp"
-#include "libs/fonts/Font_8x8.hpp"
-#include "libs/fonts/Font_acorn_8x8.hpp"
-#include "libs/fonts/Font_sun_12x22.hpp"
-
 void Shell::clean () {
     /*
      * The executed line ends at the first '\0' (the cut of main()).
@@ -192,8 +186,6 @@ bool Shell::tryExecute () {
         );
         VESA::me().print(
             "cls,clr         clear screen (+ set cursor on top left)\n"
-            "vesa x          set 5 screen sizes 0-4 (320x240 - 1920x1080)\n"
-            "font x          set one of 4 fonts (0-3)\n"
             "graph           example using lines, boxes, alpha values\n"
             "scrollup        improvement/test virtual screensize\n\n"
         );
@@ -338,16 +330,6 @@ bool Shell::tryExecute () {
         VESA::me().setpos(0, 0, 0);
     } else if (CharTool::equal(_line, "cls")) {
         VESA::me().clear();
-    } else if (CharTool::equal(_line, "vesa 0")) {
-        VESA::me().init(320, 240, 32);
-    } else if (CharTool::equal(_line, "vesa 1")) {
-        VESA::me().init(640, 480, 32);
-    } else if (CharTool::equal(_line, "vesa 2")) {
-        VESA::me().init(800, 600, 32);
-    } else if (CharTool::equal(_line, "vesa 3")) {
-        VESA::me().init(1024, 600, 32);
-    } else if (CharTool::equal(_line, "vesa 4")) {
-        VESA::me().init(1920, 1080, 32);
     
     } else if (CharTool::equal(_line, "ps")) {
         Calls::calling(Calls::ID::PS_DUMP);
@@ -361,19 +343,6 @@ bool Shell::tryExecute () {
         dbl *= 2.0;
         VESA::me().dblOut(dbl, 8).print("\n");
 
-    } else if (CharTool::equal(_line, "font 0")) {
-        _font.set(fontdata_4x6, 4, 6);
-        VESA::me().setFont(_font);
-    } else if (CharTool::equal(_line, "font 1")) {
-        _font.set(fontdata_acorn_8x8, 8, 8);
-        VESA::me().setFont(_font);
-    } else if (CharTool::equal(_line, "font 2")) {
-        _font.set(fontdata_8x8, 8, 8);
-        VESA::me().setFont(_font);
-    } else if (CharTool::equal(_line, "font 3")) {
-        _font.set(fontdata_sun_12x22, 12, 22);
-        VESA::me().setFont(_font);
-        
     } else if (CharTool::equal(_line, "graph")) {
         VESA::me().print("Framepointer: ")
             .print((unsigned long long) VESA::me()._lfb, 16)
@@ -384,7 +353,7 @@ bool Shell::tryExecute () {
         VESA::me().line(5,200, 55,260, VESA::RGB::pink);
 
     } else if (CharTool::equal(_line, "scrollup")) {
-        VESA::me().offset(_font.height());
+        VESA::me().offset(VESA::me().getFont().height());
         
     } else if (CharTool::startsWith(_line, "call ")) {
         uint16_t sz = CharTool::strToInt(&(_line[5]));

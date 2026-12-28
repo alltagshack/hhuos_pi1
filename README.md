@@ -67,7 +67,7 @@ src/
     Semaphore            counting semaphore (PAUSE/OYIELD based)
     BoundedBuffer        producer/consumer buffer on top of it
     CharTool             number/string conversion helpers
-    Font, fonts/         font abstraction and the fonts
+    Font, fonts/         font abstraction and the C64 font
     Graphics.hpp/.cpp    framebuffer primitives (pixel, line, rect, ...)
     Sprite.hpp, Byte.hpp small helper types
   apps/
@@ -82,7 +82,8 @@ src/
   devices/
     CPU.hpp              interrupt control and wait/idle
     Peripherals.hpp      BCM2835 base addresses
-    PIT                  system timer as a service routine (10 ms tick)
+    PIT                  system timer as a service routine (2 ms scheduler
+                         tick, 10 ms system time)
     GpuMbox              VideoCore mailbox
     Gpio                 GPIO (BCM2835 pull up/down sequence)
     UART0, Serial        PL011 on GPIO14/15 as keyboard replacement
@@ -114,9 +115,9 @@ capture-less lambdas).
 
 ## Video output
 
-The kernel asks the VideoCore for a 640x480x32 framebuffer (mailbox
-channel 8, tag `GETFB`) and renders text with the Acorn 8x8 font through
-the `VESA` singleton:
+The kernel asks the VideoCore for an 800x600x32 framebuffer (mailbox
+channel 8, tag `GETFB`, the only mode) and renders text with the C64
+character font through the `VESA` singleton:
 
 ```cpp
 VESA::me().setpos(1, 1, 1);

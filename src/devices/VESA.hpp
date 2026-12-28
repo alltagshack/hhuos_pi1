@@ -5,7 +5,7 @@
 #include "libs/Byte.hpp"
 #include "libs/Font.hpp"
 #include "libs/Graphics.hpp"
-#include "libs/fonts/Font_acorn_8x8.hpp"
+#include "libs/fonts/Font_c64.hpp"
 
 /*
  * VESA driver (ported from the Pi4 project).
@@ -100,8 +100,12 @@ public:
     /// Set a CGA style attribute for print().
     void setAttribute(byte attr);
 
-    /// Request a framebuffer size and color resolution.
-    void init(int width = 640, int height = 480, int colres = 32);
+    /**
+     * Request the framebuffer. The display runs in one mode only:
+     * 800x600x32 with a double height virtual screen for the
+     * bluescreen (scroll space), the size is fixed here.
+     */
+    void init();
 
     /// Modify the y offset of the virtual screen (2x height).
     void offset(int y, bool add = true);
@@ -114,9 +118,10 @@ private:
         : _posX(0)
         , _posY(0)
     {
-        static Font font8x8;
-        font8x8.set(fontdata_acorn_8x8, 8, 8);
-        setFont(font8x8);
+        /* The console uses the C64 character font, nothing else. */
+        static Font c64Font;
+        c64Font.set(fontC64(), 8, 8);
+        setFont(c64Font);
         setColor(RGB::lightgray, RGB::black);
         init();
     }

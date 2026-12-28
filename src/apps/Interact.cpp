@@ -69,10 +69,10 @@ void Interact::main() {
                 if (_cnt>3) {
                     if        (_esc[1] == '[' && _esc[2] == '6' && _esc[3] == '~') {
                         // page down
-                        VESA::me().offset(OS::shell->_font.height(), true);
+                        VESA::me().offset(VESA::me().getFont().height(), true);
                     } else if (_esc[1] == '[' && _esc[2] == '5' && _esc[3] == '~') {
                         // page up
-                        VESA::me().offset(-1 * OS::shell->_font.height(), true);
+                        VESA::me().offset(-1 * VESA::me().getFont().height(), true);
                     }
                     _cnt=-1; // done
                 }

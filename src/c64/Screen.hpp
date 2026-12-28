@@ -8,9 +8,11 @@ class Vic;
 /*
  * Builds the picture the VIC delivers and writes it into the Pi
  * framebuffer: the 40x25 text mode, scaled by two so that the 320x200
- * C64 screen fills 640x400 of the display, with the border color
- * around it. Only the cells that changed since the last call are
- * drawn, so a quiet screen costs almost nothing.
+ * C64 screen fills 640x400 of the 800x600 display, centered with the
+ * border color on all four sides - the offsets are exactly those of
+ * the real visible area (384x272 at scale two). Only the cells that
+ * changed since the last call are drawn, so a quiet screen costs
+ * almost nothing.
  *
  * Bitmap mode, sprites and the multi color text (M4) are not there.
  */

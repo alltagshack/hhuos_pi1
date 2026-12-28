@@ -2,7 +2,6 @@
 #define __Shell_include__ 1
 
 #include "threads/Thread.hpp"
-#include "libs/Font.hpp"
 
 /// a limit for the max chars in a shell command
 #define Shell_MAXLINE 100
@@ -50,7 +49,6 @@ private:
     void clean ();
 
 public:
-    Font _font;
     Shell ();
 
     char * name () {return "SHELL";}

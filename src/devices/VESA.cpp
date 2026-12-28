@@ -41,8 +41,18 @@ const int VESA::_col[16] = {
     RGB::lightred, RGB::pink, RGB::yellow, RGB::white
 };
 
-void VESA::init(int width, int height, int colres)
+void VESA::init()
 {
+    /*
+     * The one and only display mode: 800x600, 32 bits per pixel.
+     * The C64 picture (640x400 at scale 2) then sits centered with
+     * the border color on all four sides, and the double height
+     * virtual screen keeps the scroll space for the bluescreen.
+     */
+    const int width = 800;
+    const int height = 600;
+    const int colres = 32;
+
     _yoffset = 0;
 
     GpuMbox::_callBuffer[0] = 35 * 4; // length of the message in bytes
