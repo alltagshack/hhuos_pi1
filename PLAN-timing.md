@@ -302,6 +302,41 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
   einfacher. Vor einer Umsetzung kurze Messung, ob der Speicherzugruck
   überhaupt der Engpass ist.
 
+### D. C64-Rand (Border) nur oben und unten — links/rechts fehlt
+
+- **Beobachtung:** Die Randfarbe (`$D020`, Border) erscheint nur oben
+  und unten (je 40 px), links und rechts fehlt sie — ein echter C64
+  zeigt den Rand auf **allen vier Seiten**.
+- **Ursache (geprüft):** `Screen::render` (`src/c64/Screen.cpp:79-102`)
+  füllt den ganzen Framebuffer mit der Randfarbe und zeichnet das Bild
+  zentriert: `WIDTH = COLS*8*SCALE = 640` = die **volle** Breite des
+  640×480-FB → `left = (640−640)/2 = 0`, kein Pixel Rand seitlich;
+  oben/unten `top = (480−400)/2 = 40`. Es ist kein Zeichenfehler,
+  sondern eine Skalierungs-Frage.
+- **Geometrie:** C64-Textbild 320×200, sichtbarer Bereich **384×272**
+  (Rand ca. 32 px links/rechts, 36 px oben/unten). Bei Skalierung 2
+  bräuchte der volle Bereich **768×544** → passt nicht in 640×480.
+- **Optionen:**
+  1. **Skalierung 1,5:** 384×272 ×1,5 = 576×408 → passt in 640×480,
+     Rand überall (32/36 px). Zelle 8×8 → **12×12 (ganzzahlig)** ✓, aber
+     jedes C64-Pixel wird 1,5× (uneinheitlich 1/2 px breit) und der Text
+     schrumpft auf 75 % der heutigen Größe.
+  2. **Höherer FB-Modus beim `c64`:** `VESA::init` zur Laufzeit kann
+     800×600 (`vesa x`, `Shell.cpp:303-307`, bewährt) → 384×272 ×2 =
+     768×544 passt ✓, Rand auf allen Seiten, Lesbarkeit wie heute.
+     `c64` schaltet auf 800×600, `c64 off` zurück auf 640×480 (oder
+     Boot-Default ändern). Offene Punkte: Konsolen-Neuanordnung nach
+     Moduswechsel, Screen-Diff-Cache (`_valid`) invalidieren, QEMU- und
+     Hardware-Test des 800×600-Mailbox-Aufrufs.
+  3. Skalierung 1 (384×272): klein, aber exakt und einfach.
+  4. Wie heute (nur oben/unten).
+- **Empfehlung:** Option 2 — beibehält Skalierung 2 (gute Lesbarkeit)
+  und liefert den echten vierseitigen Rand; Aufwand klein (ein
+  `VESA::init` im `c64`-Pfad plus Rückkehr). README/`Screen.hpp`-Kommentar
+  ("fills 640x400 … with the border color around it") dann mitziehen.
+- Status: **Diskussionspunkt / Backlog** (Grafik, kein Timing-Blocker —
+  unabhängig vom Kernplan umsetzbar).
+
 ## 6. M4/M5-Ausblick (Roadmap)
 
 - **Video (M4):** Bitmap-Modus, Sprites, Multicolor-Text in
