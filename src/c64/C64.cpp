@@ -33,6 +33,8 @@ C64* C64::_active = nullptr;
 
 C64::C64()
     : _cpu(_mem), _run(true), _qIn(0), _qOut(0), _hold(0), _gap(0),
+      _ctrlHeld(false), _cbmHeld(false), _ctrlApplied(false),
+      _cbmApplied(false), _restorePulse(0),
       _stats(), _winStart(0), _winFrames(0), _winIrq(0), _winWorkSum(0),
       _winWorkMax(0), _winLateSum(0), _winLateMax(0), _winOverruns(0),
       _winPreempted(0), _winSwitches(0), _winCalls(0), _irqLevel(false)
@@ -47,6 +49,11 @@ bool C64::type(char c)
     if (!Keymap::find(c, key)) {
         return false; /* the machine has no key for it */
     }
+    return press(key);
+}
+
+bool C64::press(const KeyPos& key)
+{
     const uint8_t next = static_cast<uint8_t>((_qIn + 1) & (QLEN - 1));
     if (next == _qOut) {
         return false; /* queue full, the input is faster than the keys */
@@ -58,8 +65,42 @@ bool C64::type(char c)
     return true;
 }
 
+bool C64::toggleCtrl()
+{
+    /*
+     * Only the state is written here, the input thread is the single
+     * writer; keyboard() in the frame loop presses or releases the
+     * key when it sees the change. That keeps the matrix byte away
+     * from two threads without a critical section.
+     */
+    _ctrlHeld = !_ctrlHeld;
+    return _ctrlHeld;
+}
+
+bool C64::toggleCbm()
+{
+    _cbmHeld = !_cbmHeld;
+    return _cbmHeld;
+}
+
+void C64::restore()
+{
+    /* One frame is enough: setNmi() edges on the false -> true change. */
+    _restorePulse = 1;
+}
+
 void C64::keyboard()
 {
+    /* The sticky modifiers of the serial input, applied here. */
+    if (_ctrlApplied != _ctrlHeld) {
+        _ctrlApplied = _ctrlHeld;
+        _cia1.key(CTRL_ROW, CTRL_COL, _ctrlApplied);
+    }
+    if (_cbmApplied != _cbmHeld) {
+        _cbmApplied = _cbmHeld;
+        _cia1.key(CBM_ROW, CBM_COL, _cbmApplied);
+    }
+
     if (_hold > 0) {
         if (--_hold == 0) {
             _cia1.key(_down.row, _down.col, false);
@@ -114,7 +155,11 @@ void C64::main()
                 ++_winIrq; /* a jiffy: the KERNAL handler runs */
             }
             _irqLevel = irq;
-            _cpu.setNmi(_cia2.irq());
+            /* RESTORE is a separate NMI line, not a matrix key. */
+            _cpu.setNmi(_cia2.irq() || _restorePulse > 0);
+            if (_restorePulse > 0) {
+                --_restorePulse;
+            }
             left -= static_cast<int>(used);
         }
 

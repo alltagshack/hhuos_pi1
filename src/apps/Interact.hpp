@@ -21,7 +21,7 @@ private:
     Interact (const Interact &copy) = delete;
     void operator= (Interact const &) = delete;
     const char * CURSOR = "_";
-    char _esc[4];
+    char _esc[8]; ///< collected escape sequence, ESC_MAX in the cpp
     int _cnt;
 
 public:

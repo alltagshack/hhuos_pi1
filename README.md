@@ -255,6 +255,22 @@ tildes (`~~`, the one key the C64 does not have) hand the keyboard
 back to the shell, `c64` returns it to the machine, `c64 off` stops
 both. Characters the matrix has no key for are dropped.
 
+Keys a single serial byte cannot carry reach the machine as well:
+
+- Cursor and function keys arrive as terminal escape sequences and
+  are mapped to the matrix positions they stand for: `ESC[A..D` are
+  the cursor keys (up and left are shift + the key on the machine),
+  `ESC[11~`..`ESC[18~` are F1-F8 (the even ones are shift + their
+  partner), plus HOME (`ESC[H`, `ESC[1~`), DEL (`ESC[3~`) and INST
+  (`ESC[2~`). While the shell has the keyboard the same sequences
+  move the console cursor and scroll as before.
+- The serial line has no key up, so three control bytes toggle
+  sticky keys instead: **Ctrl+Space (0x00) holds CTRL** (with it the
+  color keys change text color), **Ctrl+L (0x0C) holds C=** and
+  **Ctrl+6 (0x1E) pulses RESTORE** on the NMI line. Each prints its
+  state (`ctrl: on`) on the serial; in shell mode these bytes are
+  ignored instead of ending up in the command line.
+
 ## Status
 
 See `PLAN.md` for the milestone plan.

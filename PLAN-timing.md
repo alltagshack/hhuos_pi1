@@ -409,6 +409,18 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
     in die Zeile zu schreiben (harte Kante der Zeilen-Queue).
 - Offen: welche Steuerbytes dein Terminal wirklich sendet
   (Ctrl+Space → 0x00 ist Standard), ob SHIFT-Lock zusätzlich soll.
+- Status: **umgesetzt** — Interact sammelt Sequenzen allgemein bis
+  zum Endbyte (ESC ESC bricht ab), `Shell::toC64Seq` reicht sie an
+  `Keymap::findSequence` (Pfeile, F1-F8 inkl. SS3-Schreibweise,
+  HOME/INST/DEL, PgUp/PgDn bleiben Konsole), die Sticky-Toggles
+  (0x00/0x0C/0x1E) schreiben ihren Zustand im Input-Thread und werden
+  in `C64::keyboard()` auf die Matrix gesetzt (Ein-Schreiber-je-
+  Variable, kein CriticalSection), RESTORE pulst über
+  `Cpu6510::setNmi` (edge-getriggert, ein Frame). Der Host-Test
+  `testKeySeq` prüft jede Sequenz gegen die Decode-Tabellen des
+  ROMs, der E2E sendet Pfeil/F1/0x00 und sieht `ctrl: on/off`.
+  In der Shell bleiben 0x00/0x0C/0x1E draußen (Interact-Ignore).
+  SHIFT-Lock bleibt offen.
 
 ### G. Ein oder zwei digitale Joysticks an den GPIOs
 

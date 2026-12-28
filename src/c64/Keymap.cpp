@@ -89,3 +89,72 @@ bool Keymap::find(char c, KeyPos& pos)
     }
     return false;
 }
+
+namespace {
+
+/*
+ * The escape sequences the terminals send for the keys the C64 has
+ * but the serial line cannot carry as a single byte. The even
+ * function keys are shift + the key of the pair on the real machine,
+ * KeyPos::shift says so and C64::keyboard() holds LSHIFT down with
+ * the press.
+ */
+struct SeqBinding {
+    const char* seq;
+    uint8_t len;
+    uint8_t row;
+    uint8_t col;
+    bool shift;
+};
+
+const SeqBinding SEQ_BINDINGS[] = {
+    /* cursor keys: the machine has only down/right, shift flips them */
+    {"\x1b[A",    3, 0, 7, true },  /* up    = SHIFT + CRSR down */
+    {"\x1b[B",    3, 0, 7, false},  /* down  = CRSR down */
+    {"\x1b[C",    3, 0, 2, false},  /* right = CRSR right */
+    {"\x1b[D",    3, 0, 2, true },  /* left  = SHIFT + CRSR right */
+
+    /* xterm style F1-F8, and the SS3 form some terminals use for F1-F4 */
+    {"\x1b[11~",  5, 0, 4, false},  /* F1 */
+    {"\x1b[12~",  5, 0, 4, true },  /* F2 */
+    {"\x1b[13~",  5, 0, 5, false},  /* F3 */
+    {"\x1b[14~",  5, 0, 5, true },  /* F4 */
+    {"\x1b[15~",  5, 0, 6, false},  /* F5 */
+    {"\x1b[16~",  5, 0, 6, true },  /* F6 */
+    {"\x1b[17~",  5, 0, 3, false},  /* F7 */
+    {"\x1b[18~",  5, 0, 3, true },  /* F8 */
+    {"\x1bOP",    3, 0, 4, false},  /* F1 */
+    {"\x1bOQ",    3, 0, 4, true },  /* F2 */
+    {"\x1bOR",    3, 0, 5, false},  /* F3 */
+    {"\x1bOS",    3, 0, 5, true },  /* F4 */
+
+    /* editing keys, two spellings each */
+    {"\x1b[H",    3, 6, 3, false},  /* HOME */
+    {"\x1b[1~",   4, 6, 3, false},  /* HOME */
+    {"\x1b[7~",   4, 6, 3, false},  /* HOME */
+    {"\x1b[2~",   4, 0, 0, true },  /* INST = SHIFT + DEL */
+    {"\x1b[3~",   4, 0, 0, false},  /* DEL */
+};
+
+} // namespace
+
+bool Keymap::findSequence(const char* seq, uint8_t len, KeyPos& pos)
+{
+    for (const SeqBinding& b : SEQ_BINDINGS) {
+        if (b.len != len) {
+            continue;
+        }
+        bool same = true;
+        for (uint8_t i = 0; i < len; ++i) {
+            if (b.seq[i] != seq[i]) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            pos = {b.row, b.col, b.shift};
+            return true;
+        }
+    }
+    return false;
+}

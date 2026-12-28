@@ -28,4 +28,15 @@ public:
      * @return false when the machine has no key for the character.
      */
     static bool find(char c, KeyPos& pos);
+
+    /**
+     * Map an escape sequence of the terminal (arrows, function keys,
+     * home, insert, delete) to the matrix position of the C64 key it
+     * stands for: ESC[A..D are the cursor keys, ESC[11~..18~ the
+     * function keys F1-F8 (the even ones are shift + key on the
+     * machine), ESC[H and ESC[1~ HOME, ESC[2~ INST and ESC[3~ DEL.
+     * @param seq the complete sequence including the leading ESC.
+     * @return false when the machine has no key for the sequence.
+     */
+    static bool findSequence(const char* seq, uint8_t len, KeyPos& pos);
 };

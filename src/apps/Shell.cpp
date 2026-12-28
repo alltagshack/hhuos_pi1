@@ -138,10 +138,44 @@ bool Shell::toC64 (char c) {
         return true;
     }
     _tilde = false;
+
+    /*
+     * The sticky modifiers: the serial line has no key up, so a
+     * control byte toggles the key held down in the matrix. Ctrl+Space
+     * (and Ctrl+@) send 0x00, Ctrl+L 0x0C, Ctrl+6 0x1E in every
+     * terminal - with CTRL held the color keys of the machine work.
+     */
+    if (c == 0x00) {
+        VESA::me().print(_c64->toggleCtrl() ? "ctrl: on\n" : "ctrl: off\n");
+        return true;
+    }
+    if (c == 0x0C) {
+        VESA::me().print(_c64->toggleCbm() ? "c=: on\n" : "c=: off\n");
+        return true;
+    }
+    if (c == 0x1E) {
+        _c64->restore();
+        VESA::me().print("restore\n");
+        return true;
+    }
+
     if (_c64->type(c)) {
         /* the echo comes with the screen mirror */
         VESA::me().print(c);
     }
+    return true;
+}
+
+bool Shell::toC64Seq (const char* seq, uint8_t len) {
+    if (_c64 == nullptr || !_c64Kbd) {
+        return false;
+    }
+    KeyPos pos;
+    if (Keymap::findSequence(seq, len, pos)) {
+        _c64->press(pos);
+        /* no echo: the screen of the machine shows the key */
+    }
+    /* Consumed either way: unmapped sequences stay off the console. */
     return true;
 }
 
@@ -179,6 +213,9 @@ bool Shell::tryExecute () {
             "c64 fps         frame rate, work time and IRQ rate of the machine\n"
             "c64 screen      text screen of the machine on the console\n"
             "~~              while the c64 has the keyboard: back to shell\n"
+            "ctrl+space      hold CTRL in the machine (the color keys),\n"
+            "                ctrl+L = C= key, ctrl+6 = RESTORE,\n"
+            "                arrows and F1-F8 reach the machine too\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"

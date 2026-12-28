@@ -266,6 +266,25 @@ def main():
         type_and_read("PRINT 88+11", 1.0, "PRINT 88+11", "99")
         type_and_read('?\"HI\"', 1.0, '?\"HI\"', "HI")
 
+        # Keys the serial line cannot carry as one byte: a cursor
+        # sequence and F1 go into the matrix without an echo, the
+        # sticky CTRL announces itself on the serial line.
+        command("c64\n", r"kbd: c64")
+        start = len(ser.buf)
+        ser.send("\x1b[B")      # cursor down -> the matrix
+        ser.send("\x1b[11~")    # F1 -> the matrix
+        ser.send("\x00")        # Ctrl+Space: hold CTRL in the machine
+        if not ser.wait_for(r"ctrl: on", 5.0, start):
+            raise RuntimeError("sticky CTRL did not toggle\n--- tail ---\n%s"
+                               % ser.text()[-1500:])
+        start = len(ser.buf)
+        ser.send("\x00")        # and release it again
+        if not ser.wait_for(r"ctrl: off", 5.0, start):
+            raise RuntimeError("sticky CTRL did not toggle back\n"
+                               "--- tail ---\n%s" % ser.text()[-1500:])
+        t.check(True, "escape sequences and sticky CTRL reach the machine")
+        command("~~", r"kbd: shell")
+
         # The shell takes the display back.
         command("c64 off\n", r"c64 off")
         command("rev\n", r"Pi revision code", 10.0)

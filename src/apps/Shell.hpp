@@ -72,6 +72,14 @@ public:
     bool toC64 (char c);
 
     /**
+     * Forward a whole escape sequence of the terminal (arrows, F
+     * keys, home, ...) to the emulated C64 while it has the keyboard.
+     * @return false when the shell has the keyboard; sequences the
+     * machine has no key for are dropped, not passed on.
+     */
+    bool toC64Seq (const char* seq, uint8_t len);
+
+    /**
      * try Execute _line.
      * The Main loop of the Shell Thread tries to execute the Shell-Line.
      * @return is true, if it was possible to execute the command in _line

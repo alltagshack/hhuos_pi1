@@ -669,6 +669,82 @@ void testKeymap()
 }
 
 /*
+ * The escape sequences of the terminal have to end at the same
+ * matrix positions as the keys they stand for: the plain or shifted
+ * decode table of the KERNAL must return the screen code of that key
+ * (CRSR down is $0e, F1 $84, HOME $13, and the even function keys
+ * are shift + their partner). A wrong row, column or shift flag in
+ * the sequence table fails here like in the character table.
+ */
+void testKeySeq()
+{
+    if (!haveRoms) {
+        std::printf("SKIP: roms/ does not contain all three images, "
+                    "key sequence test not run\n");
+        return;
+    }
+    cur = "keyseq";
+    loadRoms();
+
+    const uint8_t* plain = _binary_roms_kernal_bin_start + 0x0b81; // $EB81
+    const uint8_t* shifted = _binary_roms_kernal_bin_start + 0x0bc2; // $EBC2
+
+    const struct {
+        const char* seq;
+        uint8_t len;
+        uint8_t row;
+        uint8_t col;
+        bool shift;
+        uint8_t code;
+    } cases[] = {
+        /* the cursor keys: the codes the KERNAL decodes them to */
+        { "\x1b[A",   3, 0, 7, true,  0x91 }, /* up = SHIFT + CRSR down */
+        { "\x1b[B",   3, 0, 7, false, 0x11 }, /* down = CRSR down */
+        { "\x1b[C",   3, 0, 2, false, 0x1d }, /* right = CRSR right */
+        { "\x1b[D",   3, 0, 2, true,  0x9d }, /* left = SHIFT + right */
+        /* the four F keys and their shift partners */
+        { "\x1b[11~", 5, 0, 4, false, 0x85 }, /* F1 */
+        { "\x1b[12~", 5, 0, 4, true,  0x89 }, /* F2 = SHIFT + F1 */
+        { "\x1b[13~", 5, 0, 5, false, 0x86 }, /* F3 */
+        { "\x1b[14~", 5, 0, 5, true,  0x8a }, /* F4 */
+        { "\x1b[15~", 5, 0, 6, false, 0x87 }, /* F5 */
+        { "\x1b[16~", 5, 0, 6, true,  0x8b }, /* F6 */
+        { "\x1b[17~", 5, 0, 3, false, 0x88 }, /* F7 */
+        { "\x1b[18~", 5, 0, 3, true,  0x8c }, /* F8 */
+        { "\x1bOP",   3, 0, 4, false, 0x85 }, /* F1, SS3 spelling */
+        { "\x1bOQ",   3, 0, 4, true,  0x89 }, /* F2, SS3 spelling */
+        { "\x1b[H",   3, 6, 3, false, 0x13 }, /* HOME */
+        { "\x1b[1~",  4, 6, 3, false, 0x13 }, /* HOME */
+        { "\x1b[3~",  4, 0, 0, false, 0x14 }, /* DEL */
+        { "\x1b[2~",  4, 0, 0, true,  0x94 }, /* INST = SHIFT + DEL */
+    };
+
+    for (const auto& c : cases) {
+        KeyPos key{0, 0, false};
+        const bool found = Keymap::findSequence(c.seq, c.len, key);
+        check(found, "sequence len %u not found", c.len);
+        if (!found) {
+            continue;
+        }
+        check(key.row == c.row && key.col == c.col
+                && key.shift == c.shift,
+            "sequence len %u: row %u col %u shift %d, want %u %u %d",
+            c.len, key.row, key.col, key.shift ? 1 : 0,
+            c.row, c.col, c.shift ? 1 : 0);
+        const uint8_t* table = key.shift ? shifted : plain;
+        const uint8_t got = table[key.row * 8 + key.col];
+        check(got == c.code, "sequence len %u: rom %02x, want %02x",
+            c.len, got, c.code);
+    }
+
+    /* Sequences the machine has no key for must not map. */
+    KeyPos key{0, 0, false};
+    check(!Keymap::findSequence("\x1b[5~", 4, key), "page up has no key");
+    check(!Keymap::findSequence("\x1b[6~", 4, key), "page down has no key");
+    check(!Keymap::findSequence("\x1b", 1, key), "lone ESC has no key");
+}
+
+/*
  * Runs the real ROMs from the reset vector with the same loop
  * C64::main() uses in the kernel: step the CPU, tick both CIAs and
  * the VIC with the consumed cycles and raise the interrupt lines.
@@ -901,6 +977,7 @@ int main()
     testNmi();
     runSwitchCoverage();
     testKeymap();
+    testKeySeq();
     runBoot();
 
     std::printf("%d checks, %d failures\n", checks, failures);

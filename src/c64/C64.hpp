@@ -55,6 +55,27 @@ public:
      */
     bool type(char c);
 
+    /**
+     * Queue a matrix position directly, for the escape sequences of
+     * the terminal (see Keymap::findSequence). Same queue as type().
+     */
+    bool press(const KeyPos& pos);
+
+    /*
+     * Sticky modifiers for the serial input, which has no key up:
+     * each call toggles the key held down in the matrix until it is
+     * toggled again and returns the new state. CTRL is the modifier
+     * of the color keys, C= the commodore key.
+     */
+    bool toggleCtrl();
+    bool toggleCbm();
+
+    /**
+     * Pulse the RESTORE key. It is not part of the 8x8 matrix but
+     * sits on the NMI line of the CPU (like on the real machine).
+     */
+    void restore();
+
     /// Frame statistics of the last complete second of wall time.
     struct Stats {
         unsigned fps;        ///< completed frames in that second
@@ -109,6 +130,10 @@ private:
     static constexpr uint8_t QLEN = 32;  ///< entries, a power of two
     static constexpr uint8_t LSHIFT_ROW = 1; ///< the shift key of
     static constexpr uint8_t LSHIFT_COL = 7; ///< KeyPos::shift
+    static constexpr uint8_t CTRL_ROW = 7;   ///< the sticky keys of
+    static constexpr uint8_t CTRL_COL = 2;   ///< the serial input
+    static constexpr uint8_t CBM_ROW = 7;
+    static constexpr uint8_t CBM_COL = 5;
 
     Memory _mem;
     Vic _vic;
@@ -126,6 +151,12 @@ private:
     uint8_t _hold;          ///< frames left with the key down
     uint8_t _gap;           ///< frames left before the next key
     KeyPos _down;           ///< the key that is currently down
+
+    bool _ctrlHeld;         ///< CTRL state, written by the input thread
+    bool _cbmHeld;          ///< the C= key, same
+    bool _ctrlApplied;      ///< what the matrix currently has, frame loop
+    bool _cbmApplied;
+    volatile uint8_t _restorePulse; ///< frames left with RESTORE on NMI
 
     /*
      * The window counters of the statistics: they run in main() and
