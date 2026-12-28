@@ -1,11 +1,41 @@
 #include "c64/C64.hpp"
 
 #include "devices/PIT.hpp"
+#include "devices/VESA.hpp"
+#include "exceptions/Calls.hpp"
+#include "threads/Scheduler.hpp"
+
+namespace {
+
+/*
+ * Screen code to console text. The uppercase set the BASIC editor
+ * uses lives at 1-26 (A-Z), digits and punctuation are identical to
+ * ASCII at 32-63. Bit 7 is the reverse flag of the cursor cell.
+ */
+char screenChar(uint8_t code)
+{
+    code = static_cast<uint8_t>(code & 0x7f);
+    if (code == 0) {
+        return '@';
+    }
+    if (code >= 1 && code <= 26) {
+        return static_cast<char>('A' + code - 1);
+    }
+    if (code >= 0x20 && code <= 0x3f) {
+        return static_cast<char>(code);
+    }
+    return '.'; /* lowercase and graphics cells */
+}
+
+} // namespace
 
 C64* C64::_active = nullptr;
 
 C64::C64()
-    : _cpu(_mem), _run(true), _qIn(0), _qOut(0), _hold(0), _gap(0)
+    : _cpu(_mem), _run(true), _qIn(0), _qOut(0), _hold(0), _gap(0),
+      _stats(), _winStart(0), _winFrames(0), _winIrq(0), _winWorkSum(0),
+      _winWorkMax(0), _winLateSum(0), _winLateMax(0), _winOverruns(0),
+      _winPreempted(0), _winSwitches(0), _winCalls(0), _irqLevel(false)
 {
     _active = this;
     _mem.setDevices(&_cia1, &_cia2, &_vic);
@@ -62,9 +92,13 @@ void C64::keyboard()
 void C64::main()
 {
     _cpu.reset();
+    _winStart = PIT::me()->counter();
+    _winSwitches = Scheduler::switchCount;
+    _winCalls = Calls::callCount;
 
     while (_run) {
         const unsigned start = PIT::me()->counter();
+        const unsigned long sw = _switches;
 
         keyboard();
 
@@ -74,15 +108,109 @@ void C64::main()
             _cia1.tick(used);
             _cia2.tick(used);
             _vic.tick(used);
-            _cpu.setIrq(_cia1.irq() || _vic.irq());
+            const bool irq = _cia1.irq() || _vic.irq();
+            _cpu.setIrq(irq);
+            if (irq && !_irqLevel) {
+                ++_winIrq; /* a jiffy: the KERNAL handler runs */
+            }
+            _irqLevel = irq;
             _cpu.setNmi(_cia2.irq());
             left -= static_cast<int>(used);
         }
 
         _screen.render(_mem, _vic, _cia2.portA());
 
+        /*
+         * The work time only counts frames the scheduler did not
+         * interrupt; a slice gap in between would look like slow work.
+         */
+        if (_switches == sw) {
+            const unsigned work = PIT::me()->counter() - start;
+            _winWorkSum += work;
+            if (work > _winWorkMax) {
+                _winWorkMax = work;
+            }
+            if (work > FRAME) {
+                ++_winOverruns;
+            }
+        } else {
+            ++_winPreempted;
+        }
+        ++_winFrames;
+
         /* Wait until the frame has taken its 19656 microseconds. */
         while (PIT::me()->counter() - start < FRAME) {
         }
+
+        /*
+         * How long the wait ran beyond the frame time: how late the
+         * thread noticed the deadline shows the scheduling pressure.
+         */
+        const unsigned late = PIT::me()->counter() - (start + FRAME);
+        _winLateSum += late;
+        if (late > _winLateMax) {
+            _winLateMax = late;
+        }
+
+        /* Publish the counters once per second of wall time. */
+        const unsigned now = PIT::me()->counter();
+        if (now - _winStart >= 1000000) {
+            _stats.fps = _winFrames;
+            _stats.irq = _winIrq;
+            _stats.workAvg = (_winFrames > 0) ? _winWorkSum / _winFrames : 0;
+            _stats.workMax = _winWorkMax;
+            _stats.lateAvg = (_winFrames > 0) ? _winLateSum / _winFrames : 0;
+            _stats.lateMax = _winLateMax;
+            _stats.overruns = _winOverruns;
+            _stats.preempted = _winPreempted;
+            _stats.switches = static_cast<unsigned>(
+                Scheduler::switchCount - _winSwitches);
+            _stats.calls = static_cast<unsigned>(Calls::callCount - _winCalls);
+            _stats.valid = true;
+            _winStart = now;
+            _winSwitches = Scheduler::switchCount;
+            _winCalls = Calls::callCount;
+            _winFrames = 0;
+            _winIrq = 0;
+            _winWorkSum = 0;
+            _winWorkMax = 0;
+            _winLateSum = 0;
+            _winLateMax = 0;
+            _winOverruns = 0;
+            _winPreempted = 0;
+        }
+    }
+}
+
+void C64::screenDump()
+{
+    /* The screen lives where $D018 points, relative to the VIC bank. */
+    const uint8_t bank = static_cast<uint8_t>(~_cia2.portA() & 0x03);
+    const uint8_t video = _vic.reg(0x18);
+    const uint16_t screenBase = static_cast<uint16_t>(
+        (bank << 14) | (((video >> 4) & 0x0f) << 10));
+
+    for (int row = 0; row < Screen::ROWS; ++row) {
+        char line[Screen::COLS + 1];
+        int len = Screen::COLS;
+        for (int col = 0; col < Screen::COLS; ++col) {
+            const uint8_t ch = _mem.vicRead(
+                static_cast<uint16_t>(screenBase + row * Screen::COLS + col));
+            line[col] = screenChar(ch);
+        }
+        /* Trailing spaces only cost serial bandwidth. */
+        while (len > 0 && line[len - 1] == ' ') {
+            --len;
+        }
+        line[len] = '\0';
+
+        /*
+         * The dump takes about a tenth of a second of shell time;
+         * yielding between the lines keeps the frame pace of the
+         * machine and with it the statistics clean.
+         */
+        VESA::me().print(line);
+        VESA::me().print("\n");
+        Calls::calling(Calls::ID::YIELD);
     }
 }

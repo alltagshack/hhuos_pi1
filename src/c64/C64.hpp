@@ -55,6 +55,31 @@ public:
      */
     bool type(char c);
 
+    /// Frame statistics of the last complete second of wall time.
+    struct Stats {
+        unsigned fps;        ///< completed frames in that second
+        unsigned irq;        ///< IRQ edges (jiffies) in that second
+        unsigned workAvg;    ///< average frame work in microseconds
+        unsigned workMax;    ///< longest frame work in microseconds
+        unsigned lateAvg;    ///< average wait beyond the frame time
+        unsigned lateMax;    ///< longest wait beyond the frame time
+        unsigned overruns;   ///< frames whose work exceeded FRAME
+        unsigned preempted;  ///< frames interrupted by a thread switch
+        unsigned switches;   ///< scheduler switches in that second
+        unsigned calls;      ///< svc calls (yields) in that second
+        bool valid;          ///< a full second has been measured
+    };
+
+    /// Snapshot of the last complete measurement window.
+    Stats stats() const { return _stats; }
+
+    /**
+     * Print the text screen of the machine (40x25) as plain text to
+     * the console. The BASIC answers only exist on the C64 screen, so
+     * the shell and the e2e test read them from here.
+     */
+    void screenDump();
+
     /// Reader callback of Dis6502 over the memory of this instance.
     static uint8_t disRead(void* ctx, uint16_t addr)
     {
@@ -98,6 +123,24 @@ private:
     uint8_t _hold;          ///< frames left with the key down
     uint8_t _gap;           ///< frames left before the next key
     KeyPos _down;           ///< the key that is currently down
+
+    /*
+     * The window counters of the statistics: they run in main() and
+     * are copied into _stats once per second of wall time.
+     */
+    Stats _stats;
+    unsigned _winStart;     ///< system counter at the window start
+    unsigned _winFrames;    ///< frames in the current window
+    unsigned _winIrq;       ///< IRQ edges in the current window
+    unsigned _winWorkSum;   ///< sum of the clean frame work (us)
+    unsigned _winWorkMax;   ///< longest clean frame work (us)
+    unsigned _winLateSum;   ///< sum of the wait beyond FRAME (us)
+    unsigned _winLateMax;   ///< longest wait beyond FRAME (us)
+    unsigned _winOverruns;  ///< clean frames with work > FRAME
+    unsigned _winPreempted; ///< frames interrupted by a thread switch
+    unsigned _winSwitches;  ///< Scheduler::switchCount at window start
+    unsigned _winCalls;     ///< Calls::callCount at window start
+    bool _irqLevel;         ///< IRQ line state of the previous step
 
     /// Press and release the queued keys, called once per frame.
     void keyboard();

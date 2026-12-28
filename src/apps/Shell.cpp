@@ -132,6 +132,8 @@ bool Shell::tryExecute () {
             "c64 off         stop it and give display and keyboard back\n"
             "c64 regs        registers of the emulated 6510\n"
             "c64 dis fd50    disassemble 16 instructions at a hex address\n"
+            "c64 fps         frame rate, work time and IRQ rate of the machine\n"
+            "c64 screen      text screen of the machine on the console\n"
             "~~              while the c64 has the keyboard: back to shell\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
@@ -228,6 +230,34 @@ bool Shell::tryExecute () {
                 VESA::me().print(buf);
                 VESA::me().print("\n");
             }
+        }
+
+    } else if (CharTool::equal(_line, "c64 fps")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            const C64::Stats s = _c64->stats();
+            if (!s.valid) {
+                VESA::me().print("c64 not running for one second yet\n");
+            } else {
+                VESA::me().print("fps ").print(s.fps)
+                    .print(" irq ").print(s.irq).print("/s\n")
+                    .print("work avg ").print(s.workAvg)
+                    .print("us max ").print(s.workMax)
+                    .print("us overruns ").print(s.overruns)
+                    .print(" preempted ").print(s.preempted).print("\n")
+                    .print("late avg ").print(s.lateAvg)
+                    .print("us max ").print(s.lateMax).print("us\n")
+                    .print("switches ").print(s.switches)
+                    .print(" calls ").print(s.calls).print("\n");
+            }
+        }
+
+    } else if (CharTool::equal(_line, "c64 screen")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            _c64->screenDump();
         }
 
     } else if (CharTool::startsWith(_line, "ramdisk ")) {

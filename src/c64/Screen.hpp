@@ -20,10 +20,11 @@ public:
 
     void render(Memory& mem, Vic& vic, uint8_t cia2PortA);
 
+    static const int COLS = 40; ///< text screen cells per row
+    static const int ROWS = 25; ///< text screen rows
+
 private:
     static const int SCALE = 2;
-    static const int COLS = 40;
-    static const int ROWS = 25;
     static const int WIDTH = COLS * 8 * SCALE;  ///< 640
     static const int HEIGHT = ROWS * 8 * SCALE; ///< 400
 
