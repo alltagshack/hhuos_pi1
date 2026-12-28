@@ -372,6 +372,79 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
 - Status: **Backlog, höchste Priorität für die Bildrate** — Blockiert
   das Ziel "~50 fps auf Hardware"; QEMU-Ziel (≥45) ist erreicht.
 
+### F. Sondertasten und Tastenkombinationen über die Serial
+
+- **Befund:** `Keymap::find` deckt nur ab, was ein ASCII-Zeichen hat
+  (Buchstaben, Ziffern, RETURN via `\n`, DEL via 0x7F, RUN/STOP via
+  0x03). Ohne eigenen Code fehlen: **F1-F8, CRSR↑↓←→, HOME, INST,
+  C=, CTRL (der Farbwechsel!), RESTORE**. Zudem verbraucht Interact
+  die ESC-Sequenzen des Terminals (`_cnt>0`) für die Konsole — sie
+  erreichen `toC64()` nie.
+- **Idee 1 — ESC-Sequenzen an die C64 weiterreichen:** Wenn die C64
+  die Tastatur hat, sammelt Interact die Sequenz bis zum Endbyte
+  (0x40-0x7E) und reicht sie statt an die Konsole an die Maschine:
+  - `ESC[A/B/C/D` → CRSR↑/↓/←/→ (↑ und ← sind SHIFT+CRSR —
+    `KeyPos.shift` kann das schon)
+  - `ESC[11~` … `ESC[24~` → F1-F12; die C64 hat vier F-Tasten,
+    F2/F4/F6/F8 = SHIFT+die jeweilige Taste (ebfalls `KeyPos`)
+  - `ESC[H` / `ESC[1~` → HOME, `ESC[2~` → INST (SHIFT+DEL)
+  - Aufwand: Interacts ESC-Parser wird zum allgemeinen Sammler;
+    xterm/kitty/alles senden diese Sequenzen, Terminal-unabhängig.
+- **Idee 2 — sticky Modifikatoren über Steuerbytes:** Seriell hat
+  kein Key-up, ein Byte-Stream aber kann Zustand tragen. Steuerbytes
+  0x00-0x1F liefert jedes Terminal zuverlässig:
+  - **0x00 (Ctrl+Space / Ctrl+@)** → **CTRL halten** (Matrix 7/2),
+    bis zum erneuten Drücken — damit gehen CTRL+Farbtaste („Schrift-
+    farbe umschalten"), CTRL+INST usw.
+  - **0x0C (Ctrl+L)** → C= halten (Matrix 7/5)
+  - **0x1E (Ctrl+6)** → RESTORE-Puls — braucht einen eigenen
+    NMI-Pfad (die RESTORE-Taste hängt nicht an der Matrix, sondern
+    an der NMI-Leitung; `setNmi()` sieht aktuell nur CIA2) —
+    Unterpunkt mit eigenem Aufwand.
+  - Umsetzung: ein `_held`-Bitfeld in `C64`, beim Toggle einmal
+    `_cia1.key(7, 2, true)` — kein Warteschlangen-Weg, die Taste
+    bleibt einfach gedrückt; ein Statushinweis (`ctrl: on`) auf der
+    Serial. `~~` bleibt unberührt (Tilde hat auf der C64 keine Taste).
+  - In der Shell (C64 nicht an der Tastatur) 0x00 ignorieren statt
+    in die Zeile zu schreiben (harte Kante der Zeilen-Queue).
+- Offen: welche Steuerbytes dein Terminal wirklich sendet
+  (Ctrl+Space → 0x00 ist Standard), ob SHIFT-Lock zusätzlich soll.
+
+### G. Ein oder zwei digitale Joysticks an den GPIOs
+
+- **Voraussetzungen (geprüft):** Der Gpio-Treiber kann Eingaben mit
+  Pull-up (`function(FUNCTION_IN)`, `pull(PULL::UP)`,
+  `getFromRegister(GPLEV0)`). Genutzt werden die GPIOs derzeit nur
+  von `Power.cpp` bei `halt` (alle Pins auf Ausgang); **GPIO14/15
+  belegt die serielle Konsole (UART0), alles andere ist frei.**
+  Die CIA-Modellierung (`Cia::pins()`, `key()`) lässt sich um
+  Joystick-Bits erweitern.
+- **Elektrik:** Digital-Stick an DE-9 wie am Original: Pin 1/2/3/4/5
+  = up/down/left/right/fire, Pin 8 = GND; die Taster verbinden den
+  jeweiligen Pin mit Masse → **Eingang + interner Pull-up, active
+  low**. Nichts angeschlossen = high = inaktiv, auch beim Ziehen des
+  Steckers sicher (kein beschriebener Ausgang, kein Kurzschluss).
+- **Emulation:** neue `Cia::joystick(port, bits)` erzwingt PA0-4
+  (Stick 2, `$DC00`) bzw. PB0-4 (Stick 1, `$DC01`) nach unten — auf
+  dem Original teilen sich die Leitungen die Tastaturmatrix, das
+  Verhalten ist damit authentisch. Gelesen wird pro Frame in
+  `C64::keyboard()`; bei 19-50 fps ist das gleichzeitig die
+  Entprellung (Mikroschalter prellen < 5 ms). Falls ein Stick
+  zappelt: zwei aufeinanderfolgende gleiche Messungen verlangen.
+- **Pin-Vorschlag (nur Konstanten, änderbar):**
+  - Stick 1 (C64-Port 1): **GPIO 17, 18, 22, 23, 24**
+  - Stick 2 (C64-Port 2, die meisten Spiele): **GPIO 5, 6, 12, 13, 16**
+  - jeweils up/down/left/right/fire, GND liegt direkt daneben auf
+    dem Header. GPIO14/15 (Serial), 0/1 (ID-EEPROM), 2/3 (I2C)
+    bleiben unangetastet.
+- **Diagnose:** Shell-Kommando `joy` zeigt die rohen Pin-Stände —
+  die Lötarbeit ist ohne laufende C64 testbar.
+- **Hinweis zu Backlog E:** Wenn die Caches aktiviert werden,
+  brauchen GPIO- und alle anderen Peripherie-Register beim MMU-Setup
+  strongley-ordered Attribute — dort gehört das mitgedacht.
+- Offen: Pinbelegung gegen deine Stecker/Dosen bestätigen; ob ein
+  oder zwei Sticks (der Code trägt beide von Anfang an).
+
 ## 5a. Phase 7: Hardware-Verifikation (2026-12-28, /dev/ttyUSB0)
 
 Ergebnisse gegen das laufende `kernel.img` auf dem Pi1 (Serial 115200,
