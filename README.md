@@ -1,4 +1,4 @@
-# Pi1 hhuOS C64
+# C64 Pi1 OS
 
 Bare-metal Commodore 64 emulation on a Raspberry Pi 1
 (BCM2835 / ARM1176JZF-S, ARMv6, no MMU).

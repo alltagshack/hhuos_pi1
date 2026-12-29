@@ -1,7 +1,7 @@
 #pragma once
 
 /*
- * The C64 character generator as a font for the hhuOS console.
+ * The C64 character generator as a font for the C64 Pi1 OS console.
  *
  * The glyphs are taken from the linked-in chargen image at run time
  * (roms/chargen.bin, see roms/README.md: the ROM is copyrighted and

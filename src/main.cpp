@@ -28,7 +28,7 @@ extern "C" void kernel_main() {
 
     // set a serial interface (we use it as keyboard replacement)
     OS::serial = &(UART0::me());
-    OS::serial->write("hhuOS Pi1\n---------\n");
+    OS::serial->write("C64 Pi1 OS\n---------\n");
 
     CPU::me().disable_int();
         // create a free map of (interrupt) service routines
@@ -42,6 +42,7 @@ extern "C" void kernel_main() {
 
         // set a memory management with chunks (alloc and free)
         OS::mm = &(MMLinkedList::me());
+        OS::serial->write("boot: memory ready\n");
 
         // assign system timer interrupts to the ServiceRoutine
         PIT::me()->plugin();
@@ -50,6 +51,7 @@ extern "C" void kernel_main() {
         PsDumpCall::me()->plugin();
 
     CPU::me().enable_int();
+    OS::serial->write("boot: interrupts enabled\n");
 
     // create some Threads for the Scheduler
     OS::shell = new Shell();
@@ -59,13 +61,14 @@ extern "C" void kernel_main() {
     Scheduler::add(OS::shell);
     // add the interactive Thread, which feeds the shell with key input (serial)
     Scheduler::add(key);
+    OS::serial->write("boot: threads ready\n");
 
     // welcome ------------------------------------------------
     const uint32_t kernelSize =
         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(__bss_end)) - 0x8000;
 
     VESA::me().setColor(VESA::RGB::lightgray, VESA::RGB::black);
-    VESA::me().print("hhuOS Pi1\n")
+    VESA::me().print("C64 Pi1 OS\n")
         .print(kernelSize/1024, 10)
         .print("K KERNEL SIZE\n")
         .print("build " __DATE__ " " __TIME__ "\n")

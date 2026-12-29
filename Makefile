@@ -1,4 +1,4 @@
-# Pi1 hhuOS C64 - bare-metal build for BCM2835 / ARM1176JZF-S
+# C64 Pi1 OS - bare-metal build for BCM2835 / ARM1176JZF-S
 
 # No built-in rules: otherwise make tries to link roms/<name>.bin.o back
 # into roms/<name>.bin and reports a circular dependency.
@@ -55,7 +55,11 @@ TARGET    := sdcard/kernel.img
 # Headless (e.g. over ssh):   make qemu QEMUDISPLAY=none
 QEMU       ?= qemu-system-arm
 QEMUDISPLAY ?= gtk
-QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio
+# The loader device takes the role of the firmware for the ramdisk:
+# config.txt (ramfsfile/ramfsaddr) loads it the same way on the real
+# Pi, QEMU has no firmware that reads config.txt.
+QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio \
+	-device loader,file=sdcard/ramdisk.bin,addr=0x100000,force-raw=on
 
 .PHONY: all clean qemu test e2e
 
@@ -116,7 +120,7 @@ $(MKRAMDISK): tools/mkramdisk.cpp
 # stdio and carries a mirror of every screen line, so the shell (help,
 # ps, mem, ...) can be used directly in this terminal.
 # Leave the session with Ctrl-C.
-qemu: kernel.elf
+qemu: kernel.elf $(RAMDISK)
 	$(QEMU) $(QEMUFLAGS) -kernel $<
 
 # End-to-end test of the emulated C64: boots headless, waits for BASIC,

@@ -1,4 +1,4 @@
-# Raspberry Pi 1 boot configuration for hhuOS-C64
+# Raspberry Pi 1 boot configuration for C64 Pi1 OS
 #
 # Put this file together with bootcode.bin, start.elf and kernel.img on the
 # FAT boot partition of the SD card.

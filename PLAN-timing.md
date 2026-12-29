@@ -114,7 +114,7 @@ QEMU-Test wird Teil des Repos statt Einmal-Skript in `/tmp`.
 - Startet QEMU headless, z. B.
   `qemu-system-arm -M raspi1ap -m 512 -display none -serial tcp:… -monitor tcp:… -kernel kernel.elf`
   (Flags analog zum bestehenden `qemu`-Ziel, Makefile:49-51).
-- Synchronisation über den Serial-Spiegel (Boot-Banner `hhuOS`, Echos);
+- Synchronisation über den Serial-Spiegel (Boot-Banner `C64 Pi1 OS`, Echos);
   **keine festen Schlafzeiten**, wo es geht — READY wird per
   `c64 screen` abgefragt, bis `READY.` erscheint (Hinweis: der erste
   PIT-Tick kommt durch `intervalSet`-usDelay erst ~1 s nach `plugin()`,
