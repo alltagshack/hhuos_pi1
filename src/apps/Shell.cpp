@@ -279,8 +279,20 @@ bool Shell::tryExecute () {
     } else if (CharTool::equal(_line, "c64 off")) {
         if (_c64 != nullptr) {
             _c64Kbd = false;
+            const unsigned long id = _c64->_id;
             _c64->stop();
             _c64 = nullptr;
+            /*
+             * stop() only sets _run: the thread returns from main() at
+             * the next frame boundary, kills itself and the scheduler
+             * deletes it when it has rotated to the head of the chain.
+             * Wait for that here, so a following "c64" never finds two
+             * C64 threads in the chain. The YIELD gives the old thread
+             * its turns while we wait.
+             */
+            while (Scheduler::exists(id)) {
+                Calls::calling(Calls::ID::YIELD);
+            }
             VESA::me().display(true);
             VESA::me().clear();
             VESA::me().setpos(0, 0, 0);

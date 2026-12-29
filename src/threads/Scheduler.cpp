@@ -96,6 +96,11 @@ void Scheduler::kill(unsigned long tid)
 
 bool Scheduler::exists(Thread* thread)
 {
+    return exists(thread->_id);
+}
+
+bool Scheduler::exists(unsigned long tid)
+{
     snooze();
 
     /*
@@ -109,7 +114,7 @@ bool Scheduler::exists(Thread* thread)
 
     for (unsigned long i = 0; i < chain.size(); ++i) {
         Thread* it = chain.at(i);
-        if (it != nullptr && it->_id == thread->_id) {
+        if (it != nullptr && it->_id == tid) {
             return true;
         }
     }

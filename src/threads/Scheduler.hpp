@@ -49,6 +49,13 @@ void kill(unsigned long tid);
 bool exists(Thread* thread);
 
 /**
+ * Check if a thread with this id exists in the chain. For callers
+ * that hold an id instead of a pointer: the pointer of a deleted
+ * thread must not be dereferenced any more.
+ */
+bool exists(unsigned long tid);
+
+/**
  * The switch-to-thread routine used by the PIT trigger and the calls
  * during an exception. It stores the frame of the running thread and
  * lets OS::context point to the frame of the next one.
