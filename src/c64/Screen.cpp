@@ -33,7 +33,8 @@ const uint32_t PALETTE[16] = {
 } // namespace
 
 Screen::Screen()
-    : _oldBorder(0), _oldBackground(0), _valid(false)
+    : _oldBorder(0), _oldBackground(0), _oldScreenBase(0),
+      _oldCharBase(0), _valid(false)
 {
     for (unsigned i = 0; i < sizeof(_oldChar); ++i) {
         _oldChar[i] = 0;
@@ -112,6 +113,15 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     const uint16_t charBase = static_cast<uint16_t>(
         (bank << 14) | (((video >> 1) & 0x07) << 11));
 
+    /*
+     * The bases belong into the cell comparison: a switched character
+     * set (SHIFT+C=) or another bank changes every glyph without a
+     * single screen code changing - without this the cells would be
+     * kept and the switch stays invisible on the screen.
+     */
+    const bool base = screenBase != _oldScreenBase
+                   || charBase != _oldCharBase;
+
     uint32_t* const picture = fb + top * xs + left;
 
     for (int row = 0; row < ROWS; ++row) {
@@ -120,7 +130,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             const uint8_t ch = mem.vicRead(
                 static_cast<uint16_t>(screenBase + i));
             const uint8_t fg = static_cast<uint8_t>(mem.color(i) & 0x0f);
-            if (!all && ch == _oldChar[i] && fg == _oldColor[i]) {
+            if (!all && !base && ch == _oldChar[i] && fg == _oldColor[i]) {
                 continue;
             }
             cell(mem, picture, xs, charBase, col, row, ch, fg, background);
@@ -131,5 +141,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
 
     _oldBorder = border;
     _oldBackground = background;
+    _oldScreenBase = screenBase;
+    _oldCharBase = charBase;
     _valid = true;
 }

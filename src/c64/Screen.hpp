@@ -38,5 +38,7 @@ private:
     uint8_t _oldColor[COLS * ROWS];
     uint8_t _oldBorder;
     uint8_t _oldBackground;
+    uint16_t _oldScreenBase; ///< screen base of the last call
+    uint16_t _oldCharBase;   ///< character set base of the last call
     bool _valid;
 };
