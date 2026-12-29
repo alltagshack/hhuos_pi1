@@ -265,12 +265,26 @@ Keys a single serial byte cannot carry reach the machine as well:
   partner), plus HOME (`ESC[H`, `ESC[1~`), DEL (`ESC[3~`) and INST
   (`ESC[2~`). While the shell has the keyboard the same sequences
   move the console cursor and scroll as before.
-- The serial line has no key up, so three control bytes toggle
-  sticky keys instead: **Ctrl+Space (0x00) holds CTRL** (with it the
-  color keys change text color), **Ctrl+L (0x0C) holds C=** and
-  **Ctrl+6 (0x1E) pulses RESTORE** on the NMI line. Each prints its
-  state (`ctrl: on`) on the serial; in shell mode these bytes are
-  ignored instead of ending up in the command line.
+- The serial line has no key up, so four control bytes toggle
+  sticky keys instead: **Ctrl+Space (0x00) holds CTRL** (with it
+  CTRL+1..8 change the text color), **Ctrl+L (0x0C) holds C=**
+  (C=+letter is the lowercase letter, C=+1..8 the colors 9-16),
+  **Ctrl+O (0x0F) holds SHIFT** and **Ctrl+6 (0x1E) pulses
+  RESTORE** on the NMI line. Each prints its state (`ctrl: on`) on
+  the serial; in shell mode these bytes are ignored instead of
+  ending up in the command line.
+
+The graphics characters of the machine come from the sticky SHIFT,
+exactly as on the real keyboard in the default uppercase/graphics
+mode: **Ctrl+O, then a letter** types the graphics character
+(Shift+A is the spade, Shift+Q the pi, and so on), **Ctrl+O + Ctrl+L
++ a letter** reaches the symbols of the second set, and **Ctrl+O +
+Ctrl+L** flips between the graphics and the text character set - the
+SHIFT+C= of the real machine. Both sticky keys drop again by
+themselves a few frames after the combination (the shell prints
+`shift+c=: charset`), so the switch is a one shot and cannot flip
+the set back and forth. The `c64 screen` mirror prints graphics
+characters as `.` (the framebuffer shows them correctly).
 
 Two digital joysticks can be wired to the GPIO header, one per C64
 control port (pin order up, down, left, right, fire, the switch

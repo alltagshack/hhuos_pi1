@@ -269,8 +269,11 @@ def main():
         # Keys the serial line cannot carry as one byte: a cursor
         # sequence and F1 go into the matrix without an echo, the
         # sticky CTRL announces itself on the serial line.
-        command("c64\n", r"kbd: c64")
-        start = len(ser.buf)
+        start = command("c64\n", r"kbd: c64")
+        if not ser.wait_for(r"ctrl\+O = SHIFT", 3.0, start):
+            raise RuntimeError("no sticky key hint after 'c64'\n"
+                               "--- tail ---\n%s" % ser.text()[-1500:])
+        t.check(True, "the 'c64' hint lists the sticky keys")
         ser.send("\x1b[B")      # cursor down -> the matrix
         ser.send("\x1b[11~")    # F1 -> the matrix
         ser.send("\x00")        # Ctrl+Space: hold CTRL in the machine
@@ -282,8 +285,67 @@ def main():
         if not ser.wait_for(r"ctrl: off", 5.0, start):
             raise RuntimeError("sticky CTRL did not toggle back\n"
                                "--- tail ---\n%s" % ser.text()[-1500:])
-        t.check(True, "escape sequences and sticky CTRL reach the machine")
+        # Sticky SHIFT: Ctrl+O holds it, SHIFT+1 types '!' - without
+        # the modifier the same key would put a '1' on the screen.
+        start = len(ser.buf)
+        ser.send("\x0f")
+        if not ser.wait_for(r"shift: on", 5.0, start):
+            raise RuntimeError("sticky SHIFT did not toggle\n--- tail ---\n%s"
+                               % ser.text()[-1500:])
+        ser.send("1")
+        time.sleep(0.3)         # the key needs two frames in the matrix
+        start = len(ser.buf)
+        ser.send("\x0f")
+        if not ser.wait_for(r"shift: off", 5.0, start):
+            raise RuntimeError("sticky SHIFT did not toggle back\n"
+                               "--- tail ---\n%s" % ser.text()[-1500:])
+
+        # SHIFT+C= is the character set switch of the real machine.
+        # The '!' of the test above still sits on the input line, so
+        # execute it first. Then the query goes in without a newline,
+        # both stickies complete the combination - the shell prints
+        # 'shift+c=: charset' and the frame loop drops both keys again
+        # - and the executed PEEKs prove it: PEEK(53272) is $D018
+        # (bit 1 selects the set: 20 = 0x14 normal, 22 = 0x16), and
+        # PEEK(653) is $028D, the modifier state of the matrix, which
+        # has to be 0 again after the release.
+        ser.send("\n")
+        time.sleep(0.5)
+        ser.send("?PEEK(53272)\n")
+        time.sleep(1.5)         # ~55 ms per key, 15 keys
+        ser.send("?PEEK(53272),PEEK(653)")
+        time.sleep(2.0)         # 22 keys stay on the input line
+        start = len(ser.buf)
+        ser.send("\x0f")
+        if not ser.wait_for(r"shift: on", 5.0, start):
+            raise RuntimeError("sticky SHIFT did not toggle\n"
+                               "--- tail ---\n%s" % ser.text()[-1500:])
+        start = len(ser.buf)
+        ser.send("\x0c")
+        if not ser.wait_for(r"shift\+c=: charset", 5.0, start):
+            raise RuntimeError("SHIFT+C= did not announce the switch\n"
+                               "--- tail ---\n%s" % ser.text()[-1500:])
+        time.sleep(0.6)         # the combination holds both, then drops
+        ser.send("\n")          # execute the pending query
+        time.sleep(2.0)
+        t.check(True, "SHIFT+C= announces the character set switch")
+
+        t.check(True, "escape sequences and sticky CTRL/SHIFT work")
         command("~~", r"kbd: shell")
+        mark = len(ser.buf)
+        ser.send("c64 screen\n")
+        ser.quiet(1.0)
+        screen = ser.text(mark)
+        t.check("!" in screen, "SHIFT+1 typed '!' on the screen")
+        if "!" not in screen:
+            print("e2e: screen was:\n%s" % screen)
+        rows = [l.strip() for l in screen.splitlines()]
+        t.check("20" in rows, "PEEK(53272) reads 20 before SHIFT+C=")
+        t.check(any(r.split() == ["22", "0"] for r in rows),
+                "after SHIFT+C=: $D018=22 (set switched) and $028D=0 "
+                "(both stickies dropped again)")
+        if not any(r.split() == ["22", "0"] for r in rows):
+            print("e2e: screen was:\n%s" % screen)
 
         # The shell takes the display back.
         command("c64 off\n", r"c64 off")

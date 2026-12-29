@@ -34,8 +34,10 @@ C64* C64::_active = nullptr;
 
 C64::C64()
     : _cpu(_mem), _run(true), _qIn(0), _qOut(0), _hold(0), _gap(0),
-      _ctrlHeld(false), _cbmHeld(false), _ctrlApplied(false),
-      _cbmApplied(false), _restorePulse(0),
+      _ctrlHeld(false), _cbmHeld(false), _shiftHeld(false),
+      _ctrlApplied(false), _cbmApplied(false), _shiftApplied(false),
+      _combo(0),
+      _restorePulse(0),
       _stats(), _winStart(0), _winFrames(0), _winIrq(0), _winWorkSum(0),
       _winWorkMax(0), _winLateSum(0), _winLateMax(0), _winOverruns(0),
       _winPreempted(0), _winSwitches(0), _winCalls(0), _irqLevel(false)
@@ -84,6 +86,12 @@ bool C64::toggleCbm()
     return _cbmHeld;
 }
 
+bool C64::toggleShift()
+{
+    _shiftHeld = !_shiftHeld;
+    return _shiftHeld;
+}
+
 void C64::restore()
 {
     /* One frame is enough: setNmi() edges on the false -> true change. */
@@ -103,6 +111,26 @@ void C64::keyboard()
     _cia1.joystick(1, Joystick::read(1));
     _cia1.joystick(2, Joystick::read(2));
 
+    /*
+     * SHIFT+C= switches the character set on the real machine. Both
+     * stickies drop again after COMBO frames: the KERNAL sees the
+     * combination for several scans (the switch happens on the first
+     * one), a queued letter still comes down with both modifiers -
+     * the second set - and afterwards nothing is held that could
+     * flip the set back and forth. This writes _shiftHeld/_cbmHeld
+     * as well; a sticky byte of the input thread landing inside the
+     * window races on a plain bool, both outcomes are consistent
+     * states (see toggleCtrl()).
+     */
+    if (_combo > 0) {
+        if (--_combo == 0) {
+            _shiftHeld = false;
+            _cbmHeld = false;
+        }
+    } else if (_shiftHeld && _cbmHeld) {
+        _combo = COMBO;
+    }
+
     /* The sticky modifiers of the serial input, applied here. */
     if (_ctrlApplied != _ctrlHeld) {
         _ctrlApplied = _ctrlHeld;
@@ -112,11 +140,21 @@ void C64::keyboard()
         _cbmApplied = _cbmHeld;
         _cia1.key(CBM_ROW, CBM_COL, _cbmApplied);
     }
+    if (_shiftApplied != _shiftHeld) {
+        _shiftApplied = _shiftHeld;
+        _cia1.key(LSHIFT_ROW, LSHIFT_COL, _shiftApplied);
+    }
 
     if (_hold > 0) {
         if (--_hold == 0) {
             _cia1.key(_down.row, _down.col, false);
-            if (_down.shift) {
+            /*
+             * F1-F8 and the cursor keys bring their own shift. It may
+             * be the sticky one of the serial input, which stays held
+             * until it is toggled off - releasing it here would
+             * silently drop the sticky state out of the matrix.
+             */
+            if (_down.shift && !_shiftHeld) {
                 _cia1.key(LSHIFT_ROW, LSHIFT_COL, false);
             }
             _gap = GAP;

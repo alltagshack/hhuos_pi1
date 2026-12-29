@@ -151,12 +151,28 @@ bool Shell::toC64 (char c) {
         return true;
     }
     if (c == 0x0C) {
-        VESA::me().print(_c64->toggleCbm() ? "c=: on\n" : "c=: off\n");
+        const bool on = _c64->toggleCbm();
+        /* The second sticky of the character set switch (SHIFT+C=). */
+        if (on && _c64->shiftHeld()) {
+            VESA::me().print("shift+c=: charset\n");
+        } else {
+            VESA::me().print(on ? "c=: on\n" : "c=: off\n");
+        }
         return true;
     }
     if (c == 0x1E) {
         _c64->restore();
         VESA::me().print("restore\n");
+        return true;
+    }
+    if (c == 0x0F) {
+        const bool on = _c64->toggleShift();
+        /* The other sticky of the character set switch (SHIFT+C=). */
+        if (on && _c64->cbmHeld()) {
+            VESA::me().print("shift+c=: charset\n");
+        } else {
+            VESA::me().print(on ? "shift: on\n" : "shift: off\n");
+        }
         return true;
     }
 
@@ -215,8 +231,8 @@ bool Shell::tryExecute () {
             "c64 screen      text screen of the machine on the console\n"
             "~~              while the c64 has the keyboard: back to shell\n"
             "ctrl+space      hold CTRL in the machine (the color keys),\n"
-            "                ctrl+L = C= key, ctrl+6 = RESTORE,\n"
-            "                arrows and F1-F8 reach the machine too\n"
+            "                ctrl+L = C= key, ctrl+O = SHIFT (graphics),\n"
+            "                ctrl+6 = RESTORE, arrows and F1-F8 too\n"
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
@@ -254,7 +270,11 @@ bool Shell::tryExecute () {
         }
         /* The keystrokes go to the machine (again). */
         _c64Kbd = true;
-        VESA::me().print("kbd: c64 ('~~' back to the shell)\n");
+        VESA::me().print(
+            "kbd: c64 ('~~' back to the shell)\n"
+            "sticky: ctrl+space = CTRL (colors 1-8), ctrl+L = C=,\n"
+            "        ctrl+O = SHIFT (graphics characters),\n"
+            "        ctrl+6 = RESTORE, arrows and F1-F8 are forwarded\n");
 
     } else if (CharTool::equal(_line, "c64 off")) {
         if (_c64 != nullptr) {

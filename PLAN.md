@@ -95,7 +95,14 @@ Known details:
   rendered.
 - UART: keyboard input (PETSCII to matrix): done - the serial console
   queues every character as a key press into the CIA1 matrix, two
-  tildes (`~~`) return to the shell. Monitor commands.
+  tildes (`~~`) return to the shell. Terminal escape sequences reach
+  the machine as cursor and function keys. Sticky control bytes hold
+  what a byte stream cannot carry: `0x00` (Ctrl+Space) = CTRL with
+  the color keys 1-8, `0x0C` (Ctrl+L) = C= (lowercase letters,
+  colors 9-16), `0x0F` (Ctrl+O) = SHIFT (the graphics characters,
+  SHIFT+C= for the character set), `0x1E` (Ctrl+6) = RESTORE on the
+  NMI line; each prints its state and the `c64` command lists them.
+  Monitor commands.
 - PRG loading from the RAM disk (`load <file.prg>`).
 - Optional: SD card/FAT driver to replace the embedded RAM disk.
 

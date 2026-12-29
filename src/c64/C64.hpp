@@ -65,10 +65,16 @@ public:
      * Sticky modifiers for the serial input, which has no key up:
      * each call toggles the key held down in the matrix until it is
      * toggled again and returns the new state. CTRL is the modifier
-     * of the color keys, C= the commodore key.
+     * of the color keys, C= the commodore key, SHIFT the modifier
+     * of the graphics characters.
      */
     bool toggleCtrl();
     bool toggleCbm();
+    bool toggleShift();
+
+    /// Current sticky states, for the SHIFT+C= echo of the shell.
+    bool shiftHeld() const { return _shiftHeld; }
+    bool cbmHeld() const { return _cbmHeld; }
 
     /**
      * Pulse the RESTORE key. It is not part of the 8x8 matrix but
@@ -134,6 +140,7 @@ private:
     static constexpr uint8_t CTRL_COL = 2;   ///< the serial input
     static constexpr uint8_t CBM_ROW = 7;
     static constexpr uint8_t CBM_COL = 5;
+    static constexpr uint8_t COMBO = 7;  ///< frames SHIFT+C= holds both
 
     Memory _mem;
     Vic _vic;
@@ -154,8 +161,11 @@ private:
 
     bool _ctrlHeld;         ///< CTRL state, written by the input thread
     bool _cbmHeld;          ///< the C= key, same
+    bool _shiftHeld;        ///< the SHIFT key, same
     bool _ctrlApplied;      ///< what the matrix currently has, frame loop
     bool _cbmApplied;
+    bool _shiftApplied;
+    uint8_t _combo;         ///< frames left with SHIFT+C= both down
     volatile uint8_t _restorePulse; ///< frames left with RESTORE on NMI
 
     /*

@@ -131,7 +131,8 @@ void Interact::main() {
                     // remove input from shell
                     OS::shell->del();
                     OS::serial->write(ch);
-                } else if (ch == 0x00 || ch == 0x0C || ch == 0x1E) {
+                } else if (ch == 0x00 || ch == 0x0C || ch == 0x0F
+                        || ch == 0x1E) {
                     /*
                      * Reserved for the C64 keyboard (the sticky
                      * modifiers and RESTORE), never shell input.
