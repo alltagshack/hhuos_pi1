@@ -4,19 +4,18 @@
 
 /*
  * The ramdisk with the PRG files of prg/: tools/mkramdisk.py packs
- * them into one image, the build links it into the kernel (like the
- * C64 ROMs) and the shell lists and loads it with 'ramdisk' and
- * 'load <file>'. An image the bootloader placed in memory instead is
- * selected with 'ramdisk <addr>', both have the same format (see
- * tools/mkramdisk.py).
+ * them into sdcard/ramdisk.bin, the firmware loads it to 0x100000
+ * (config.txt, ramfsaddr) and the shell lists and loads it with
+ * 'ramdisk' and 'load <file>'. An image at another address is
+ * selected with 'ramdisk <addr>', the format is described in
+ * tools/mkramdisk.py.
  */
 namespace Ramdisk {
 
 /**
- * The image in use: the external one at OS::ramdiskAddr when the
- * shell has set an address, otherwise the one linked into the kernel.
- * Returns nullptr when there is none (no address, bad magic or a
- * size that does not match the linked image).
+ * The image at OS::ramdiskAddr with its checked header. Returns
+ * nullptr when there is no address or the header does not hold
+ * (bad magic, bad sizes).
  */
 const uint8_t* image(uint32_t* size);
 

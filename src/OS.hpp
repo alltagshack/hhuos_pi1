@@ -26,7 +26,7 @@ extern Shell* shell;
 /// The serial interface (used as keyboard replacement).
 extern Serial* serial;
 
-/// Address of an external ramdisk image, 0 = the built-in one.
+/// Address of the ramdisk image (config.txt loads it, default 0x100000).
 extern uint64_t ramdiskAddr;
 
 /**

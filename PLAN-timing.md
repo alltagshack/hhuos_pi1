@@ -502,11 +502,12 @@ Kommandos über die Seriell-Spiegelung):
   `Screen::render` (aktuell nur Textzellen). Abhängig von stabilem
   Timing — ohne Echtzeit flackert Bildmaterial genauso wie heute der
   Cursor.
-- **PRG-Laden (M4): done** — `ramdisk` listet die Dateien des
-  eingebetteten Images (Name, Load-Adresse, Größe), `load <file.prg>`
+- **PRG-Laden (M4): done** — `ramdisk` listet die Dateien von
+  `sdcard/ramdisk.bin` (Name, Load-Adresse, Größe), `load <file.prg>`
   kopiert eine in den Speicher der laufenden Maschine; das Image
-  baut `tools/mkramdisk.py` aus `prg/`. Nur noch optional: SD/FAT
-  als andere Quelle.
+  baut `tools/mkramdisk.py` aus `prg/`, die Firmware lädt es nach
+  `config.txt` an 0x100000 (Heap beginnt erst bei 0x180000,
+  `src/link.ld`). Nur noch optional: SD/FAT als andere Quelle.
 - **SD/FAT (M4, optional):** ersetzt die eingebettete RAM-Disk.
 - **Sound (M5):** SID + PWM-Audio. **Braucht stabile Echtzeit als
   Voraussetzung** — der Timing-Fix hier ist damit indirekt Vorarbeit.

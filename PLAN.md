@@ -104,8 +104,9 @@ Known details:
   NMI line; each prints its state and the `c64` command lists them.
   Monitor commands.
 - PRG loading from the RAM disk: done - `ramdisk` lists the files of
-  the image (name, load address, size), `load <file.prg>` copies one
-  into the memory of the running machine.
+  `sdcard/ramdisk.bin` (name, load address, size), `load <file.prg>`
+  copies one into the memory of the running machine. The firmware
+  loads the file to 0x100000 (config.txt, ramfsaddr).
 - Optional: SD card/FAT driver to replace the embedded RAM disk.
 
 ## M5 - Sound (optional)

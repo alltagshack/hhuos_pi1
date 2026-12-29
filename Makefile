@@ -32,14 +32,13 @@ ROMS      := roms/basic.bin roms/kernal.bin \
 ROMOBJ    := $(addsuffix .o,$(ROMS))
 
 # The ramdisk with the PRG files of prg/, packed by tools/mkramdisk.py
-# and linked in like the ROMs.
-RAMDISK    := ramdisk.bin
-RAMDISKOBJ := $(RAMDISK).o
+# into the sdcard directory: the firmware loads it to 0x100000
+# (config.txt, ramfsaddr) and the kernel reads it from there.
+RAMDISK    := sdcard/ramdisk.bin
 
 SRC_CXX   := $(shell find src -name '*.cpp')
 SRC_ASM   := $(shell find src -name '*.S')
-OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ) \
-             $(RAMDISKOBJ)
+OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ)
 DEP       := $(SRC_CXX:.cpp=.cpp.d) $(SRC_ASM:.S=.S.d)
 
 TARGET    := sdcard/kernel.img
@@ -58,7 +57,7 @@ QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio
 
 .PHONY: all clean qemu test e2e
 
-all: $(TARGET)
+all: $(TARGET) $(RAMDISK)
 
 $(TARGET): kernel.elf
 	$(OBJCOPY) -O binary $< $@
@@ -101,7 +100,7 @@ $(ROMS):
 # runs the recipe on every build - make cannot depend on the files one
 # by one because their names contain spaces - and tools/mkramdisk.py
 # only rewrites the image when the content changed: an unchanged
-# image keeps its date, the object and the link do not run again.
+# image keeps its date and a plain copy does not run again.
 .PHONY: ramdisk-force
 ramdisk-force:
 $(RAMDISK): ramdisk-force tools/mkramdisk.py

@@ -7,6 +7,13 @@
 # binary at address 0x8000 (kernel.img is the flat binary of kernel.elf).
 kernel=kernel.img
 
+# The ramdisk with the PRG files, built by tools/mkramdisk.py from
+# prg/ and put next to kernel.img. The firmware loads it to 0x100000;
+# the kernel reads it from there (shell: 'ramdisk', 'load <file.prg>').
+# src/link.ld reserves the area up to 0x180000 for it.
+ramfsfile=ramdisk.bin
+ramfsaddr=0x100000
+
 # Memory split: 64 MB reserved for the GPU. The kernel heap ends at
 # 0x1C000000, which matches this split on a 512 MB board.
 gpu_mem=64

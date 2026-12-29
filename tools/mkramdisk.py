@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Build the ramdisk image from the PRG files of a directory.
 
-The image is linked into the kernel (like the C64 ROMs) so the files
-are there without a second file on the SD card. Layout, all numbers
-little endian:
+The image ends up as sdcard/ramdisk.bin next to kernel.img. The Pi
+firmware loads it to the address of `ramfsaddr` in config.txt
+(0x100000, the area up to 0x180000 is reserved in src/link.ld) and
+the kernel reads it from there. Layout, all numbers little endian:
 
     0   magic   "RAMD"
     4   u32     count           number of files
@@ -30,7 +31,8 @@ import sys
 MAGIC = b"RAMD"
 HEAD = 12            # magic + count + total
 REC = 40             # one record: name[32] + size + offset
-NAME = 32
+NAME = 32            # name field of a record
+MAX = 0x80000        # 0x100000..0x180000 is reserved (src/link.ld)
 
 
 def build(src):
@@ -71,8 +73,13 @@ def main(argv):
         return 2
     src, dst = argv[1], argv[2]
     data = build(src)
+    if len(data) > MAX:
+        print("mkramdisk: error: image is %d bytes, the limit is %d"
+              " (0x100000..0x180000 is reserved for it)"
+              % (len(data), MAX), file=sys.stderr)
+        return 1
     # Content stable: an unchanged image keeps its modification time
-    # and the linker does not run again.
+    # and the file on the SD card stays as it is.
     if os.path.exists(dst) and open(dst, "rb").read() == data:
         return 0
     with open(dst, "wb") as handle:

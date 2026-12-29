@@ -144,10 +144,15 @@ def main():
     serial_port = free_port()
     monitor_port = free_port()
     qemu_log = open(shots / "qemu.log", "wb")
+    # QEMU starts the kernel directly, there is no firmware that
+    # reads config.txt: the loader device takes its role for the
+    # ramdisk (ramfsfile/ramfsaddr, 0x100000).
     qemu = subprocess.Popen(
         [args.qemu, "-M", "raspi1ap", "-m", "512", "-display", "none",
          "-serial", "tcp:127.0.0.1:%d,server=on,wait=off" % serial_port,
          "-monitor", "tcp:127.0.0.1:%d,server=on,wait=off" % monitor_port,
+         "-device", "loader,file=%s,addr=0x100000,force-raw=on"
+         % (ROOT / "sdcard" / "ramdisk.bin"),
          "-kernel", args.kernel],
         stdout=qemu_log, stderr=subprocess.STDOUT)
 
@@ -353,6 +358,14 @@ def main():
         # directory has images.
         command("ramdisk\n", r"\d+ files")
         t.check(True, "the ramdisk lists its files")
+        # An image at another address: nothing is loaded there (the
+        # loader puts it at 0x100000), so the shell must report the
+        # missing header right away instead of reading garbage.
+        command("ramdisk 524288\n", r"no image at 0x80000 \(bad magic\)")
+        t.check(True, "ramdisk <addr> reports a missing image")
+        # Point back at the loaded image, the load tests need it.
+        command("ramdisk 1048576\n", r"ramdisk: image at 0x100000")
+        t.check(True, "ramdisk <addr> selects the loaded image")
         prg_path = ROOT / "prg" / "arkanoid.prg"
         if prg_path.exists():
             prg = prg_path.read_bytes()

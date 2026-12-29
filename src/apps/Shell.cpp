@@ -238,7 +238,7 @@ bool Shell::tryExecute () {
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
             "ramdisk         list the PRG files of the ramdisk\n"
-            "ramdisk 1835008 use an external image at 0x1c0000 instead\n"
+            "ramdisk 524288  use the image at another address\n"
             "load file.prg   copy a PRG into the memory of the machine\n\n"
         );
         VESA::me().print(
@@ -387,13 +387,8 @@ bool Shell::tryExecute () {
             VESA::me().print(OS::ramdiskAddr, 16);
             VESA::me().print(" (bad magic)\n");
         } else {
-            VESA::me().print("ramdisk ");
-            if (OS::ramdiskAddr != 0) {
-                VESA::me().print("at ");
-                VESA::me().print(OS::ramdiskAddr, 16);
-            } else {
-                VESA::me().print("built in");
-            }
+            VESA::me().print("ramdisk at ");
+            VESA::me().print(OS::ramdiskAddr, 16);
             VESA::me().print(": ");
             VESA::me().print(Ramdisk::count());
             VESA::me().print(" files\n");
@@ -432,10 +427,24 @@ bool Shell::tryExecute () {
         }
 
     } else if (CharTool::startsWith(_line, "ramdisk ")) {
-        OS::ramdiskAddr = CharTool::strToInt(&(_line[8]));
-        VESA::me().print("ramdisk: image at ");
-        VESA::me().print(OS::ramdiskAddr, 16);
-        VESA::me().print("\n");
+        const uint64_t addr = CharTool::strToInt(&(_line[8]));
+        if (addr >= 0x1C000000) {
+            VESA::me().print("ramdisk: ");
+            VESA::me().print(addr, 16);
+            VESA::me().print(" is outside the RAM\n");
+        } else {
+            OS::ramdiskAddr = addr;
+            uint32_t size = 0;
+            if (Ramdisk::image(&size) == nullptr) {
+                VESA::me().print("ramdisk: no image at ");
+                VESA::me().print(addr, 16);
+                VESA::me().print(" (bad magic)\n");
+            } else {
+                VESA::me().print("ramdisk: image at ");
+                VESA::me().print(addr, 16);
+                VESA::me().print("\n");
+            }
+        }
 
     } else if (CharTool::equal(_line, "load")) {
         VESA::me().print("usage: load <file.prg> ('ramdisk' lists them)\n");

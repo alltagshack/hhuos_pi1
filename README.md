@@ -32,9 +32,9 @@ The project combines three code bases:
 - Emulate a C64 as a normal thread in the same address space.
 - Video output to the Pi framebuffer (HDMI/composite); serial console
   for keyboard input and the monitor.
-- RAM disk with the PRG files: `ramdisk` lists them, `load <file.prg>`
-  copies one into the memory of the running machine (the C64 ROM
-  images are linked in beside it).
+- PRG files in `sdcard/ramdisk.bin` (loaded by the firmware):
+  `ramdisk` lists them, `load <file.prg>` copies one into the memory
+  of the running machine.
 - No disk drive (d64) emulation. Sound is a possible future step.
 
 ## Layout
@@ -288,15 +288,17 @@ themselves a few frames after the combination (the shell prints
 the set back and forth. The `c64 screen` mirror prints graphics
 characters as `.` (the framebuffer shows them correctly).
 
-The kernel carries a ramdisk with all PRG files of `prg/`, built by
-`tools/mkramdisk.py` and linked in like the ROMs. **`ramdisk`**
+The PRG files of `prg/` are packed by `tools/mkramdisk.py` into
+`sdcard/ramdisk.bin`, a separate file next to `kernel.img`: the Pi
+firmware loads it to `0x100000` as `config.txt` says (`ramfsfile`,
+`ramfsaddr`) and the kernel reads it from there. **`ramdisk`**
 lists the files with their load address and size, **`load
 <file.prg>`** copies one into the memory of the running machine -
 the first two bytes of a .prg are the load address, a program at
 $0801 also gets its end at $2D/$2E so RUN finds it. The machine
 should sit at READY while it loads, `RUN` (or `SYS` for machine
-code) starts the game in the machine. An image the bootloader
-placed into the memory instead is selected with `ramdisk <addr>`.
+code) starts the game in the machine. An image at another address
+is selected with `ramdisk <addr>`.
 
 Two digital joysticks can be wired to the GPIO header, one per C64
 control port (pin order up, down, left, right, fire, the switch

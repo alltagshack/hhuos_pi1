@@ -2,10 +2,6 @@
 
 #include "OS.hpp"
 
-/* The image produced by tools/mkramdisk.py, linked in as data. */
-extern uint8_t _binary_ramdisk_bin_start[];
-extern uint8_t _binary_ramdisk_bin_end[];
-
 namespace {
 
 constexpr uint32_t MAGIC = 0x444d4152; /* "RAMD" little endian */
@@ -28,29 +24,22 @@ char lower(char c)
 }
 
 /**
- * The image in use with its checked header: nullptr when the magic,
- * the size or the record count does not hold. The size of the
- * external image comes from its own header, the linked one must match
- * its symbols.
+ * The image at OS::ramdiskAddr with its checked header: nullptr when
+ * there is no address or the magic, the size or the record count
+ * does not hold. The firmware loads the file there (config.txt,
+ * ramfsaddr), nothing else writes the area - src/link.ld keeps the
+ * heap away from it.
  */
 const uint8_t* checked(uint32_t* size, uint32_t* count)
 {
-    const uint8_t* img;
-    uint32_t total;
-    if (OS::ramdiskAddr != 0) {
-        img = reinterpret_cast<const uint8_t*>(OS::ramdiskAddr);
-        if (le32(img) != MAGIC) {
-            return nullptr;
-        }
-        total = le32(img + 8);
-    } else {
-        img = _binary_ramdisk_bin_start;
-        total = static_cast<uint32_t>(
-            _binary_ramdisk_bin_end - _binary_ramdisk_bin_start);
-        if (total < HEAD || le32(img) != MAGIC || le32(img + 8) != total) {
-            return nullptr;
-        }
+    if (OS::ramdiskAddr == 0) {
+        return nullptr;
     }
+    const uint8_t* img = reinterpret_cast<const uint8_t*>(OS::ramdiskAddr);
+    if (le32(img) != MAGIC) {
+        return nullptr;
+    }
+    const uint32_t total = le32(img + 8);
     const uint32_t n = le32(img + 4);
     if (total < HEAD || total > CAP || n > (total - HEAD) / REC) {
         return nullptr;
