@@ -26,7 +26,7 @@ extern Shell* shell;
 /// The serial interface (used as keyboard replacement).
 extern Serial* serial;
 
-/// Address of the ramdisk (ROMs and PRG files).
+/// Address of an external ramdisk image, 0 = the built-in one.
 extern uint64_t ramdiskAddr;
 
 /**

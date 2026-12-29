@@ -14,3 +14,4 @@ prg/*
 *.d
 kernel.elf
 kernel.img
+ramdisk.bin

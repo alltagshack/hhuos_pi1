@@ -347,6 +347,41 @@ def main():
         if not any(r.split() == ["22", "0"] for r in rows):
             print("e2e: screen was:\n%s" % screen)
 
+        # The ramdisk: list the files, load one into the machine and
+        # read its first bytes back from the memory. prg/ is not part
+        # of the repository, so the file checks only run when the
+        # directory has images.
+        command("ramdisk\n", r"\d+ files")
+        t.check(True, "the ramdisk lists its files")
+        prg_path = ROOT / "prg" / "arkanoid.prg"
+        if prg_path.exists():
+            prg = prg_path.read_bytes()
+            addr = prg[0] | (prg[1] << 8)
+            command("load nosuch.prg\n", r"no such file")
+            t.check(True, "load reports a missing file")
+            command("load arkanoid.prg\n",
+                    r"load: arkanoid\.prg -> \$%04x" % addr)
+            t.check(True, "load copies arkanoid.prg into the machine")
+            # The first payload bytes have to be at the load address.
+            command("c64\n", r"kbd: c64")
+            ser.send("?PEEK(%d),PEEK(%d)\n" % (addr, addr + 1))
+            time.sleep(2.5)     # 21 keys at ~55 ms each
+            command("~~", r"kbd: shell")
+            mark = len(ser.buf)
+            ser.send("c64 screen\n")
+            ser.quiet(1.0)
+            pairs = []
+            for row in ser.text(mark).splitlines():
+                parts = row.split()
+                if len(parts) == 2 and all(p.isdigit() for p in parts):
+                    pairs.append(parts)
+            want = [str(prg[2]), str(prg[3])]
+            t.check(want in pairs,
+                    "the loaded bytes %s are at $%04x in the machine"
+                    % (" ".join(want), addr))
+            if want not in pairs:
+                print("e2e: screen was:\n%s" % ser.text(mark))
+
         # The shell takes the display back.
         command("c64 off\n", r"c64 off")
         command("rev\n", r"Pi revision code", 10.0)

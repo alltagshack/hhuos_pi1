@@ -107,6 +107,17 @@ public:
      */
     void screenDump();
 
+    /**
+     * Copy a PRG image into the memory of the machine: the first two
+     * bytes are the little endian load address, the rest goes there -
+     * what LOAD"...",8,1 does on the real machine. A program at $0801
+     * gets its end at $2D/$2E as well, so RUN finds it. Returns the
+     * load address, 0 when the image is too short or does not fit
+     * into the 64 KiB. Load while the machine sits at READY, the
+     * frame loop keeps running during the copy.
+     */
+    unsigned load(const uint8_t* prg, uint32_t size);
+
     /// Reader callback of Dis6502 over the memory of this instance.
     static uint8_t disRead(void* ctx, uint16_t addr)
     {

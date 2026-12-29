@@ -10,7 +10,7 @@ volatile unsigned long systime = 0;
 MM* mm = nullptr;
 Shell* shell = nullptr;
 Serial* serial = nullptr;
-uint64_t ramdiskAddr = 0x1C0000; ///< initial default value
+uint64_t ramdiskAddr = 0; ///< 0: the image linked into the kernel
 uint32_t* context = nullptr;
 } // namespace OS
 

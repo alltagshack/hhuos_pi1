@@ -103,7 +103,9 @@ Known details:
   SHIFT+C= for the character set), `0x1E` (Ctrl+6) = RESTORE on the
   NMI line; each prints its state and the `c64` command lists them.
   Monitor commands.
-- PRG loading from the RAM disk (`load <file.prg>`).
+- PRG loading from the RAM disk: done - `ramdisk` lists the files of
+  the image (name, load address, size), `load <file.prg>` copies one
+  into the memory of the running machine.
 - Optional: SD card/FAT driver to replace the embedded RAM disk.
 
 ## M5 - Sound (optional)

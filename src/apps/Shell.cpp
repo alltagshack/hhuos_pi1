@@ -13,6 +13,7 @@
 #include "exceptions/Dispatcher.hpp"
 #include "exceptions/Calls.hpp" // breakpoint() and "syscalls"
 #include "kernel/Critical.hpp"
+#include "kernel/Ramdisk.hpp"
 #include "libs/CharTool.hpp"
 #include "libs/Graphics.hpp"
 
@@ -236,7 +237,9 @@ bool Shell::tryExecute () {
             "new 123         allocate 123Bytes on heap\n"
             "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
-            "ramdisk 1835008 set address of ramdisk to 0x1c0000\n\n"
+            "ramdisk         list the PRG files of the ramdisk\n"
+            "ramdisk 1835008 use an external image at 0x1c0000 instead\n"
+            "load file.prg   copy a PRG into the memory of the machine\n\n"
         );
         VESA::me().print(
             "cls,clr         clear screen (+ set cursor on top left)\n"
@@ -373,8 +376,105 @@ bool Shell::tryExecute () {
             _c64->screenDump();
         }
 
+    } else if (CharTool::equal(_line, "ramdisk")) {
+        /*
+         * The list of the image: name, load address and size of
+         * every file, the source of the image in the header line.
+         */
+        uint32_t total = 0;
+        if (Ramdisk::image(&total) == nullptr) {
+            VESA::me().print("ramdisk: no image at ");
+            VESA::me().print(OS::ramdiskAddr, 16);
+            VESA::me().print(" (bad magic)\n");
+        } else {
+            VESA::me().print("ramdisk ");
+            if (OS::ramdiskAddr != 0) {
+                VESA::me().print("at ");
+                VESA::me().print(OS::ramdiskAddr, 16);
+            } else {
+                VESA::me().print("built in");
+            }
+            VESA::me().print(": ");
+            VESA::me().print(Ramdisk::count());
+            VESA::me().print(" files\n");
+            for (unsigned i = 0;; ++i) {
+                const char* name;
+                unsigned loadAddr;
+                uint32_t size;
+                if (!Ramdisk::entry(i, &name, &loadAddr, &size)) {
+                    break;
+                }
+                unsigned n = 0;
+                VESA::me().print("  ");
+                VESA::me().print(name);
+                while (name[n] != '\0') {
+                    ++n;
+                }
+                for (; n < 22; ++n) {
+                    VESA::me().print(' ');
+                }
+                VESA::me().print('$');
+                /* four hex digits, the print has no field width */
+                if (loadAddr < 0x1000) {
+                    VESA::me().print('0');
+                }
+                if (loadAddr < 0x100) {
+                    VESA::me().print('0');
+                }
+                if (loadAddr < 0x10) {
+                    VESA::me().print('0');
+                }
+                VESA::me().print(loadAddr, 16, true);
+                VESA::me().print("  ");
+                VESA::me().print(size, 10);
+                VESA::me().print(" bytes\n");
+            }
+        }
+
     } else if (CharTool::startsWith(_line, "ramdisk ")) {
         OS::ramdiskAddr = CharTool::strToInt(&(_line[8]));
+        VESA::me().print("ramdisk: image at ");
+        VESA::me().print(OS::ramdiskAddr, 16);
+        VESA::me().print("\n");
+
+    } else if (CharTool::equal(_line, "load")) {
+        VESA::me().print("usage: load <file.prg> ('ramdisk' lists them)\n");
+
+    } else if (CharTool::startsWith(_line, "load ")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("load: start the machine with 'c64' first\n");
+        } else {
+            const char* name = _line + 5;
+            uint32_t size = 0;
+            const uint8_t* prg = Ramdisk::file(name, &size);
+            if (prg == nullptr) {
+                VESA::me().print("load: no such file: ");
+                VESA::me().print(name);
+                VESA::me().print(" ('ramdisk' lists them)\n");
+            } else {
+                const unsigned addr = _c64->load(prg, size);
+                if (addr == 0) {
+                    VESA::me().print("load: image does not fit\n");
+                } else {
+                    VESA::me().print("load: ");
+                    VESA::me().print(name);
+                    VESA::me().print(" -> $");
+                    if (addr < 0x1000) {
+                        VESA::me().print('0');
+                    }
+                    if (addr < 0x100) {
+                        VESA::me().print('0');
+                    }
+                    if (addr < 0x10) {
+                        VESA::me().print('0');
+                    }
+                    VESA::me().print(addr, 16, true);
+                    VESA::me().print(", ");
+                    VESA::me().print(size - 2, 10);
+                    VESA::me().print(" bytes (RUN in the machine)\n");
+                }
+            }
+        }
 
     } else if (CharTool::startsWith(_line, "new ")) {
         int sz = CharTool::strToInt(&(_line[4]));

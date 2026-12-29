@@ -31,9 +31,15 @@ ROMS      := roms/basic.bin roms/kernal.bin \
              roms/chargen.bin
 ROMOBJ    := $(addsuffix .o,$(ROMS))
 
+# The ramdisk with the PRG files of prg/, packed by tools/mkramdisk.py
+# and linked in like the ROMs.
+RAMDISK    := ramdisk.bin
+RAMDISKOBJ := $(RAMDISK).o
+
 SRC_CXX   := $(shell find src -name '*.cpp')
 SRC_ASM   := $(shell find src -name '*.S')
-OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ)
+OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ) \
+             $(RAMDISKOBJ)
 DEP       := $(SRC_CXX:.cpp=.cpp.d) $(SRC_ASM:.S=.S.d)
 
 TARGET    := sdcard/kernel.img
@@ -91,6 +97,16 @@ $(ROMS):
 	@echo "See roms/README.md for names, md5 sums and sources." >&2
 	@false
 
+# The ramdisk is generated, unlike the ROMs. The phony prerequisite
+# runs the recipe on every build - make cannot depend on the files one
+# by one because their names contain spaces - and tools/mkramdisk.py
+# only rewrites the image when the content changed: an unchanged
+# image keeps its date, the object and the link do not run again.
+.PHONY: ramdisk-force
+ramdisk-force:
+$(RAMDISK): ramdisk-force tools/mkramdisk.py
+	python3 tools/mkramdisk.py prg $@
+
 # Boot the freshly built kernel in QEMU. A window shows the framebuffer
 # (text colors, graphic apps, clock), the serial console is attached to
 # stdio and carries a mirror of every screen line, so the shell (help,
@@ -133,6 +149,7 @@ test: $(TESTBIN) $(CPUTESTBIN)
 	./$(CPUTESTBIN)
 
 clean:
-	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(TESTBIN) $(CPUTESTBIN)
+	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(RAMDISK) $(TESTBIN) \
+	  $(CPUTESTBIN)
 
 -include $(DEP)

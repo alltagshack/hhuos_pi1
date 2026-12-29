@@ -314,3 +314,30 @@ void C64::screenDump()
         Calls::calling(Calls::ID::YIELD);
     }
 }
+
+unsigned C64::load(const uint8_t* prg, uint32_t size)
+{
+    if (prg == nullptr || size < 3) {
+        return 0; /* two address bytes and at least one data byte */
+    }
+    const unsigned addr = static_cast<unsigned>(prg[0])
+        | (static_cast<unsigned>(prg[1]) << 8);
+    const uint32_t len = size - 2;
+    if (addr + len > 0x10000) {
+        return 0; /* the file does not fit into the 64 KiB */
+    }
+    for (uint32_t i = 0; i < len; ++i) {
+        _mem.write(static_cast<uint16_t>(addr + i), prg[2 + i]);
+    }
+    if (addr == 0x0801) {
+        /*
+         * The end of a BASIC program: LOAD"...",8 moves the variable
+         * pointer there on the real machine, without it RUN does not
+         * see the new program.
+         */
+        const unsigned end = addr + len;
+        _mem.write(0x2d, static_cast<uint8_t>(end & 0xff));
+        _mem.write(0x2e, static_cast<uint8_t>(end >> 8));
+    }
+    return addr;
+}
