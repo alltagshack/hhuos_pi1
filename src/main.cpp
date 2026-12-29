@@ -28,7 +28,7 @@ extern "C" void kernel_main() {
 
     // set a serial interface (we use it as keyboard replacement)
     OS::serial = &(UART0::me());
-    OS::serial->write("C64 Pi1 OS\n---------\n");
+    OS::serial->write("booting ...\n");
 
     CPU::me().disable_int();
         // create a free map of (interrupt) service routines
