@@ -31,10 +31,12 @@ ROMS      := roms/basic.bin roms/kernal.bin \
              roms/chargen.bin
 ROMOBJ    := $(addsuffix .o,$(ROMS))
 
-# The ramdisk with the PRG files of prg/, packed by tools/mkramdisk.py
-# into the sdcard directory: the firmware loads it to 0x100000
-# (config.txt, ramfsaddr) and the kernel reads it from there.
+# The ramdisk with the PRG files of prg/, packed by tools/mkramdisk
+# (a host tool, like the tests) into the sdcard directory: the
+# firmware loads it to 0x100000 (config.txt, ramfsaddr) and the
+# kernel reads it from there.
 RAMDISK    := sdcard/ramdisk.bin
+MKRAMDISK  := tools/mkramdisk
 
 SRC_CXX   := $(shell find src -name '*.cpp')
 SRC_ASM   := $(shell find src -name '*.S')
@@ -98,13 +100,16 @@ $(ROMS):
 
 # The ramdisk is generated, unlike the ROMs. The phony prerequisite
 # runs the recipe on every build - make cannot depend on the files one
-# by one because their names contain spaces - and tools/mkramdisk.py
+# by one because their names contain spaces - and tools/mkramdisk
 # only rewrites the image when the content changed: an unchanged
 # image keeps its date and a plain copy does not run again.
 .PHONY: ramdisk-force
 ramdisk-force:
-$(RAMDISK): ramdisk-force tools/mkramdisk.py
-	python3 tools/mkramdisk.py prg $@
+$(RAMDISK): ramdisk-force $(MKRAMDISK)
+	$(MKRAMDISK) prg $@
+
+$(MKRAMDISK): tools/mkramdisk.cpp
+	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -o $@ $<
 
 # Boot the freshly built kernel in QEMU. A window shows the framebuffer
 # (text colors, graphic apps, clock), the serial console is attached to
@@ -148,7 +153,7 @@ test: $(TESTBIN) $(CPUTESTBIN)
 	./$(CPUTESTBIN)
 
 clean:
-	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(RAMDISK) $(TESTBIN) \
-	  $(CPUTESTBIN)
+	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(RAMDISK) $(MKRAMDISK) \
+	  $(TESTBIN) $(CPUTESTBIN)
 
 -include $(DEP)

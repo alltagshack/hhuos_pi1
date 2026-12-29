@@ -3,12 +3,12 @@
 #include <stdint.h>
 
 /*
- * The ramdisk with the PRG files of prg/: tools/mkramdisk.py packs
+ * The ramdisk with the PRG files of prg/: tools/mkramdisk packs
  * them into sdcard/ramdisk.bin, the firmware loads it to 0x100000
  * (config.txt, ramfsaddr) and the shell lists and loads it with
  * 'ramdisk' and 'load <file>'. An image at another address is
  * selected with 'ramdisk <addr>', the format is described in
- * tools/mkramdisk.py.
+ * tools/mkramdisk.
  */
 namespace Ramdisk {
 

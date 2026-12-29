@@ -505,7 +505,7 @@ Kommandos über die Seriell-Spiegelung):
 - **PRG-Laden (M4): done** — `ramdisk` listet die Dateien von
   `sdcard/ramdisk.bin` (Name, Load-Adresse, Größe), `load <file.prg>`
   kopiert eine in den Speicher der laufenden Maschine; das Image
-  baut `tools/mkramdisk.py` aus `prg/`, die Firmware lädt es nach
+  baut `tools/mkramdisk` aus `prg/`, die Firmware lädt es nach
   `config.txt` an 0x100000 (Heap beginnt erst bei 0x180000,
   `src/link.ld`). Nur noch optional: SD/FAT als andere Quelle.
 - **SD/FAT (M4, optional):** ersetzt die eingebettete RAM-Disk.

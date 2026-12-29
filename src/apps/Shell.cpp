@@ -15,16 +15,13 @@
 #include "kernel/Critical.hpp"
 #include "kernel/Ramdisk.hpp"
 #include "libs/CharTool.hpp"
-#include "libs/Graphics.hpp"
 
 #include "c64/C64.hpp"
 #include "c64/Dis6502.hpp"
 
 #include "devices/PIT.hpp"
 #include "devices/Power.hpp"
-#include "devices/Temperature.hpp"
 #include "devices/Revision.hpp"
-#include "devices/Clocks.hpp"
 #include "devices/Joystick.hpp"
 
 void Shell::clean () {
@@ -234,34 +231,25 @@ bool Shell::tryExecute () {
             "ctrl+space      hold CTRL in the machine (the color keys),\n"
             "                ctrl+L = C= key, ctrl+O = SHIFT (graphics),\n"
             "                ctrl+6 = RESTORE, arrows and F1-F8 too\n"
-            "new 123         allocate 123Bytes on heap\n"
-            "del x           free Chunk with id x on heap\n"
             "mem             info about the heap\n"
             "ramdisk         list the PRG files of the ramdisk\n"
             "ramdisk 524288  use the image at another address\n"
             "load file.prg   copy a PRG into the memory of the machine\n\n"
         );
         VESA::me().print(
-            "cls,clr         clear screen (+ set cursor on top left)\n"
-            "graph           example using lines, boxes, alpha values\n"
-            "scrollup        improvement/test virtual screensize\n\n"
+            "cls,clr         clear screen (+ set cursor on top left)\n\n"
         );
         VESA::me().print(
             "ps              show process information\n"
             "kill x          kill Thread id x\n"
-            "call x          improvement/test to system calls as software interrupt\n"
             "break           test bluescreen and breakpoint\n"
             "fault           test bluescreen and memory access fault\n\n"
         );
         VESA::me().print(
             "halt,reset,off  change system state\n"
             "rev             print board revision number\n"
-            "rate            print ARM clockrate in MHz\n"
-            "temp            print CPU temperature\n"
-            "time 130912     set systime to 13:09 and 12sec\n"
             "ticks           measure tick, call and switch rates (1 second)\n"
-            "joy             raw states of the two joystick GPIO ports\n"
-            "double -123.45  float operation test, doubles the value\n\n"
+            "joy             raw states of the two joystick GPIO ports\n\n"
         );
     } else if (CharTool::equal(_line, "c64")) {
         if (_c64 == nullptr) {
@@ -485,26 +473,9 @@ bool Shell::tryExecute () {
             }
         }
 
-    } else if (CharTool::startsWith(_line, "new ")) {
-        int sz = CharTool::strToInt(&(_line[4]));
-        uint8_t * dummy = new uint8_t[sz];
-        dummy[0] = 12;
-        
     } else if (CharTool::equal(_line, "mem")) {
         OS::mm->dump();
         
-    } else if (CharTool::startsWith(_line, "del ")) {
-        int sz = CharTool::strToInt(&(_line[4]));
-        OS::mm->freeById(sz);
-    
-    } else if (CharTool::startsWith(_line, "time ")) {
-        // time 130912 = 13:09 and 12 sec
-        int sz = CharTool::strToInt(&(_line[5]));
-        int HH = sz/10000;
-        int MM = (sz - HH*10000)/100;
-        int ss = (sz - HH*10000 - MM*100);
-        OS::systime = (HH*3600 + MM*60 + ss)*100;
-
     } else if (CharTool::equal(_line, "clr")) {
         VESA::me().clear();
         VESA::me().setpos(0, 0, 0);
@@ -518,27 +489,6 @@ bool Shell::tryExecute () {
         Scheduler::kill(
             static_cast<unsigned long>(CharTool::strToInt(&(_line[5]))));
 
-    } else if (CharTool::startsWith(_line, "double ")) {
-        double dbl = CharTool::strToDouble(&(_line[7]));
-        dbl *= 2.0;
-        VESA::me().dblOut(dbl, 8).print("\n");
-
-    } else if (CharTool::equal(_line, "graph")) {
-        VESA::me().print("Framepointer: ")
-            .print((unsigned long long) VESA::me()._lfb, 16)
-            .print("\n");
-        VESA::me().rect(30,130, 80,400, RGB_24(255,255,255), RGB_24(0,120,190));
-        VESA::me().rect(40,140, 90,300, RGB_32(100,255,255,255), RGB_32(70,0,120,190));
-        VESA::me().circle(400,300, 40, RGB_24(0,255,255), RGB_32(0,255,0,100));
-        VESA::me().line(5,200, 55,260, VESA::RGB::pink);
-
-    } else if (CharTool::equal(_line, "scrollup")) {
-        VESA::me().offset(VESA::me().getFont().height());
-        
-    } else if (CharTool::startsWith(_line, "call ")) {
-        uint16_t sz = CharTool::strToInt(&(_line[5]));
-        Calls::calling(sz);
-        
     } else if (CharTool::equal(_line, "break")) {
         // test register save (the values must fit an ARM mov immediate)
         asm (
@@ -586,18 +536,6 @@ bool Shell::tryExecute () {
         VESA::me().print("Pi revision code: ")
             .print((long)Revision::get(), 16)
             .print("\n");
-
-    } else if (CharTool::equal(_line, "rate")) {
-        VESA::me().print("ARM clock rate: ")
-            .print((long)Clocks::getMessured(Clocks::Device::ARM)/1000000, 10)
-            .print(" MHz\n");
-        
-    } else if (CharTool::equal(_line, "temp")) {
-        
-        VESA::me().dblOut(Temperature::get(), 3)
-            .print(" ")
-            .print((char)248)
-            .print("C\n");
 
     } else if (CharTool::equal(_line, "ticks")) {
         /*

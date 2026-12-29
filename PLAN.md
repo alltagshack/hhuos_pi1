@@ -62,8 +62,8 @@ coordinates while a line is drawn.
 - No C library: `-ffreestanding` stays, `std::function` is replaced by
   function pointers (capture-less lambdas only).
 
-Status: done, verified in QEMU raspi1ap (`rev`, `temp`, `mem`, `ps`,
-`double`, clock app, cursor and echo on screen).
+Status: done, verified in QEMU raspi1ap (`rev`, `mem`, `ps`,
+clock app, cursor and echo on screen).
 
 Known details:
 

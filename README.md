@@ -234,13 +234,12 @@ project.
 `help` shows the list inside the running system. Highlights:
 
 ```
-rev, temp, rate     board revision, CPU temperature, ARM clock rate
-mem, new, del       heap information and test allocations
+rev                 board revision number
+mem                 heap information
 ps, kill            process list and kill a thread
 clock, vclock       clock apps
 ant, worm, turmite  graphic apps
-double 123.45       float operation test
-call, break, fault  system call / bluescreen tests
+break, fault        bluescreen tests
 c64, c64 off        start/stop the emulated C64 (display and keyboard)
 c64 regs, c64 dis   registers / disassembly of the emulated 6510
 c64 fps, c64 screen timing statistics / text screen on the console
@@ -288,8 +287,8 @@ themselves a few frames after the combination (the shell prints
 the set back and forth. The `c64 screen` mirror prints graphics
 characters as `.` (the framebuffer shows them correctly).
 
-The PRG files of `prg/` are packed by `tools/mkramdisk.py` into
-`sdcard/ramdisk.bin`, a separate file next to `kernel.img`: the Pi
+The PRG files of `prg/` are packed by the C++ tool `tools/mkramdisk`
+into `sdcard/ramdisk.bin`, a separate file next to `kernel.img`: the Pi
 firmware loads it to `0x100000` as `config.txt` says (`ramfsfile`,
 `ramfsaddr`) and the kernel reads it from there. **`ramdisk`**
 lists the files with their load address and size, **`load

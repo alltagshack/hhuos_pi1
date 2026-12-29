@@ -7,7 +7,7 @@
 # binary at address 0x8000 (kernel.img is the flat binary of kernel.elf).
 kernel=kernel.img
 
-# The ramdisk with the PRG files, built by tools/mkramdisk.py from
+# The ramdisk with the PRG files, built by tools/mkramdisk from
 # prg/ and put next to kernel.img. The firmware loads it to 0x100000;
 # the kernel reads it from there (shell: 'ramdisk', 'load <file.prg>').
 # src/link.ld reserves the area up to 0x180000 for it.
