@@ -16,7 +16,7 @@ void PIT::intervalSet(unsigned int us, unsigned int usDelay)
     /* The system timer counts in 1 us steps. */
     _timerInterval = us;
     _nextCompare = counter() + us + usDelay;
-    comparatorSet(_nextCompare);
+    _nextCompare = comparatorArm(_nextCompare, us + usDelay);
 }
 
 bool PIT::delay(unsigned int ms)
@@ -70,6 +70,29 @@ void PIT::comparatorSet(unsigned int val)
     Peripherals::write32(PIT::CONFIG::COMPAREADDR, val);
 }
 
+unsigned int PIT::comparatorArm(unsigned int value, unsigned int interval)
+{
+    /*
+     * QEMU evaluates the match delay when the write is processed:
+     * delay = value - now as a 32 bit subtraction. If the host
+     * deschedules this thread between reading the counter and that
+     * moment, the arm is already in the past, the delay wraps to
+     * about 71 minutes and the PIT stays silent until the counter
+     * wraps (ticks/s: 0, the whole system freezes). A fresh reading
+     * after the write finds that case and takes a full interval from
+     * now; three attempts make a repeat practically impossible.
+     */
+    for (unsigned int tries = 0; tries < 3; ++tries) {
+        comparatorSet(value);
+        const unsigned int after = counter();
+        if (static_cast<int>(after - value) < 0) {
+            return value;
+        }
+        value = after + interval;
+    }
+    return value;
+}
+
 void PIT::statusClear()
 {
     Peripherals::write32(PIT::ADDR::STATUS, 1u << PIT::CONFIG::MASKBIT);
@@ -77,6 +100,12 @@ void PIT::statusClear()
 
 void PIT::plugin()
 {
+    /*
+     * Acknowledge before arming: a match that fires in the window
+     * between the arm and the statusClear below would be cleared away
+     * with it and the PIT would be silent from the start.
+     */
+    statusClear();
     /*
      * The comparator runs at the scheduler preemption rate, the
      * first match comes right after the interrupts are enabled, so
@@ -87,7 +116,6 @@ void PIT::plugin()
     _subTick = 0;
     _triggers = 0;
     _id = Dispatcher::assign(PIT::CONFIG::SPI, me());
-    statusClear();
 }
 
 void PIT::trigger()
@@ -116,6 +144,12 @@ void PIT::trigger()
      * "now" could fire before the status bit of this interrupt is
      * cleared and would then be cleared away with it, and the PIT
      * would be silent until the counter wraps.
+     *
+     * The status bit is therefore cleared before the arm, and
+     * comparatorArm() checks afterwards that the match really lies in
+     * the future - the host can deschedule this thread between the
+     * counter reading and the write, which leaves the arm in the
+     * past with the same silent result.
      */
     _nextCompare += _timerInterval;
     const unsigned int now = counter();
@@ -123,5 +157,5 @@ void PIT::trigger()
         _nextCompare = now + _timerInterval;
     }
     statusClear();
-    comparatorSet(_nextCompare);
+    _nextCompare = comparatorArm(_nextCompare, _timerInterval);
 }

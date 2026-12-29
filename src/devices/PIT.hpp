@@ -19,6 +19,15 @@ private:
     unsigned int _nextCompare; ///< scheduled match of the comparator
     unsigned long _triggers;  ///< comparator matches since plugin
 
+    /**
+     * Set the compare value and verify with a fresh counter reading
+     * that the match lies in the future; a stall between the counter
+     * reading and the write would leave it in the past, where the
+     * 32 bit match delay wraps and the PIT stays silent.
+     * @return the value that is actually armed
+     */
+    unsigned int comparatorArm(unsigned int value, unsigned int interval);
+
 public:
     enum ADDR {
         BASE = Peripherals::ADDR::PIT,
