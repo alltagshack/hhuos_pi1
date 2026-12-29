@@ -52,10 +52,11 @@ coordinates while a line is drawn.
 - Devices: `PIT` as a service routine (10 ms tick, `stampToTime`),
   `Serial`/`UART0` as keyboard replacement, `Gpio` with the BCM2835
   pull up/down sequence, `Clocks`, `Temperature`, `Revision`, `Power`.
-- Apps: `Shell`, `Interact` (serial part only, no PS/2), `ClockApp`,
-  the graphic apps (`Ant`, `Worm`, `Turmite`, `VClock`, `GlowFont`) and
-  the test apps (`CoCount`, `SemCount`, `BufferedFactory`,
-  `RotEncoder`). `LOGO` and `AudioControlApp` are not migrated.
+- Apps: `Shell` and `Interact` (serial part only, no PS/2). The demo
+  and test apps migrated first (`ClockApp`, `Ant`, `Worm`, `Turmite`,
+  `VClock`, `GlowFont`, `CoCount`, `SemCount`, `BufferedFactory`,
+  `RotEncoder`) were dropped again later (`c5abd64`), `LOGO` and
+  `AudioControlApp` were never migrated.
 - `main()` follows the structure of the Pi4 project: serial, dispatcher
   and call init, LIC init, scheduler init, memory manager, service
   routine plugins, thread creation, welcome message, `Scheduler::run()`.
@@ -63,7 +64,7 @@ coordinates while a line is drawn.
   function pointers (capture-less lambdas only).
 
 Status: done, verified in QEMU raspi1ap (`rev`, `mem`, `ps`,
-clock app, cursor and echo on screen).
+cursor and echo on screen).
 
 Known details:
 
@@ -75,9 +76,10 @@ Known details:
 - The bluescreen uses the second half of the double height virtual
   framebuffer (like the Pi4 project), so the application output stays
   visible and `q` switches back.
-- `coco` finishes in under a second (90000 increments), `semco` takes
+- `coco` finished in under a second (90000 increments), `semco` took
   about 45 s - as documented in dd-OS ("about 1000x slower", every
-  `P()` waits for a scheduler tick).
+  `P()` waits for a scheduler tick); both apps are gone since
+  `c5abd64`.
 
 ## M3 - C64 core
 

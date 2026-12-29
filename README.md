@@ -43,7 +43,7 @@ The project combines three code bases:
 src/
   startup.S              boot entry, exception vectors, IRQ/SVC/abort entry
   link.ld                linker script (kernel at 0x8000, heap area)
-  main.cpp               kernel entry, creates Shell/Interact/ClockApp
+  main.cpp               kernel entry, creates Shell/Interact
   OS.hpp/.cpp            global OS objects, new/delete, C++ runtime stubs
   kernel/
     Critical.hpp         IRQ-disabling critical section
@@ -65,9 +65,6 @@ src/
     MMLinkedList.hpp/.cpp  chunk-based heap with join on free
   libs/
     Queue.hpp            FIFO queue used by the scheduler
-    SimpleThread         thread with a function pointer as main()
-    Semaphore            counting semaphore (PAUSE/OYIELD based)
-    BoundedBuffer        producer/consumer buffer on top of it
     CharTool             number/string conversion helpers
     Font, fonts/         font abstraction and the C64 font
     Graphics.hpp/.cpp    framebuffer primitives (pixel, line, rect, ...)
@@ -75,12 +72,6 @@ src/
   apps/
     Shell                command shell (serial input)
     Interact             serial console: echo, cursor, escape sequences
-    ClockApp             digital clock in the upper right
-    VClockApp, AntApp, WormApp, TurmiteApp, GlowFontApp   graphic apps
-    CoCountApp           cooperative counting test
-    SemCountApp          semaphore counting test
-    BufferedFactoryApp   bounded buffer test
-    RotEncoderApp        GPIO rotation encoder
   devices/
     CPU.hpp              interrupt control and wait/idle
     Peripherals.hpp      BCM2835 base addresses
@@ -171,13 +162,13 @@ make qemu
 QEMU is only used to *run* the kernel; compilation always happens on the
 host with the cross toolchain.
 
-- A **window** shows the framebuffer: the text colors of the shell and
-  of `mem`, the graphic apps (`graph`, `ant`, `worm`, ...) and the clock.
-  These are drawn with `drawString()` and are *not* mirrored, so they
-  only exist in that window.
+- A **window** shows the framebuffer: everything the shell prints
+  (mirrored line by line to the serial console), the cursor, which is
+  drawn with `drawString()` and is *not* mirrored, and the screen of
+  the emulated C64 while the machine runs.
 - The **serial console** lands on the terminal and carries a mirror of
   every line printed with `VESA::print()`, so `help`, `ps`, `mem`,
-  `coco`, ... can be used directly there. Leave the session with Ctrl-C.
+  ... can be used directly there. Leave the session with Ctrl-C.
 
 For a headless run (over ssh, in a script) drop the window:
 
@@ -237,8 +228,6 @@ project.
 rev                 board revision number
 mem                 heap information
 ps, kill            process list and kill a thread
-clock, vclock       clock apps
-ant, worm, turmite  graphic apps
 break, fault        bluescreen tests
 c64, c64 off        start/stop the emulated C64 (display and keyboard)
 c64 regs, c64 dis   registers / disassembly of the emulated 6510

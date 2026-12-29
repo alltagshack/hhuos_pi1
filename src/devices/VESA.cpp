@@ -352,7 +352,7 @@ VESA& VESA::print(int& x, int& y, const char* str)
     /*
      * Every text that appears on the screen is mirrored to the serial
      * port, so the whole system can be observed remotely. The cursor
-     * blink and the clock use drawString directly and are not mirrored.
+     * blink uses drawString directly and is not mirrored.
      * Newlines are converted to CRLF by UART0::write().
      */
     if (OS::serial != nullptr) {

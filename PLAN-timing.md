@@ -253,10 +253,11 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
 
 ### A. Das OS rund um den Emulator schlanker machen
 
-- **Beobachtung:** `help` listet Funktionen, die für den Emulator-Zweck
-  keinen Sinn machen (`graph`, `ant`, `worm`, `turmite`, `clock`,
-  `scrollup`, `vesa`, `font`, `double`, …). Das OS bietet mehr, als eine
-  C64-Appliance braucht.
+- **Beobachtung:** Die Beispiel-Apps und Tests, die `help` früher
+  listete (`graph`, `ant`, `worm`, `turmite`, `clock`, `scrollup`,
+  `vesa`, `font`, `double`, …), sind inzwischen entfernt (`c5abd64`,
+  aktuell auch `graph`, `scrollup`, `double`). Das OS war größer, als
+  eine C64-Appliance braucht.
 - **Optionen:**
   1. `help` unterteilen (`help c64` zeigt nur den relevanten Satz) —
      minimaler Aufwand, keine Funktionen verloren.
@@ -272,7 +273,7 @@ Slice-Diebstahl statt 10 ms. Wichtig: **`OS::systime` bleibt 10-ms-Granularität
 - **Idee:** Boot direkt in den C64 (Auto-Start `c64`), Eingabe nur noch
   über BASIC — die Shell entfällt als sichtbare Zwischenschicht.
 - **Konflikt (bewusst vom User genannt):** Debugging wäre weg —
-  `c64 regs/dis/fps/screen`, `kill`, `ps`, `mem`, `call/break/fault`.
+  `c64 regs/dis/fps/screen`, `kill`, `ps`, `mem`, `break/fault`.
 - **Lösungsansätze zur Abwägung:**
   1. Mini-Debug-Monitor hinter `~~` (nur die `c64 …`- und
      Diagnose-Kommandos) statt der vollen Shell.

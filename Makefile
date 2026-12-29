@@ -47,10 +47,10 @@ TARGET    := sdcard/kernel.img
 
 # QEMU is only used to run the kernel, never to build it.
 #
-# The window shows the framebuffer: text colors, the graphic apps and
-# the clock, which are drawn with drawString() and therefore never reach
-# the serial port. The serial console stays on the terminal because the
-# kernel mirrors every screen line to it.
+# The window shows the framebuffer: the shell text (mirrored to the
+# serial port), the cursor and the screen of the emulated C64, which
+# are not mirrored. The serial console stays on the terminal because
+# the kernel mirrors every screen line to it.
 #
 # Headless (e.g. over ssh):   make qemu QEMUDISPLAY=none
 QEMU       ?= qemu-system-arm
@@ -112,9 +112,9 @@ $(MKRAMDISK): tools/mkramdisk.cpp
 	$(HOSTCXX) -std=c++17 -O2 -Wall -Wextra -o $@ $<
 
 # Boot the freshly built kernel in QEMU. A window shows the framebuffer
-# (text colors, graphic apps, clock), the serial console is attached to
+# (text, cursor, C64 screen), the serial console is attached to
 # stdio and carries a mirror of every screen line, so the shell (help,
-# ps, mem, coco, ...) can be used directly in this terminal.
+# ps, mem, ...) can be used directly in this terminal.
 # Leave the session with Ctrl-C.
 qemu: kernel.elf
 	$(QEMU) $(QEMUFLAGS) -kernel $<
