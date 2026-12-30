@@ -25,8 +25,12 @@ const uint8_t* const CHARGEN = _binary_roms_chargen_bin_start;
 } // namespace
 
 Memory::Memory()
-    : _ddr(0x00), _port(0x00), _cia1(nullptr), _cia2(nullptr), _vic(nullptr)
+    : _ddr(0x00), _port(0x00), _cia1(nullptr), _cia2(nullptr), _vic(nullptr),
+      _sidPhase(0), _sidLfsr(0xace1)
 {
+    for (unsigned i = 0; i < sizeof(_sid); ++i) {
+        _sid[i] = 0;
+    }
     for (unsigned i = 0; i < sizeof(_ram); ++i) {
         _ram[i] = 0;
     }
@@ -143,7 +147,18 @@ uint8_t Memory::ioRead(uint16_t addr)
         if (_vic != nullptr && addr < 0xd400) {
             return _vic->read(static_cast<uint8_t>(addr - 0xd000));
         }
-        return 0; /* SID and the open I/O area */
+        if (addr < 0xd420) {
+            /*
+             * Voice 3: the noise is what many games read as their
+             * random source ($D41B/$D41C), the other SID registers
+             * are write only on the real chip.
+             */
+            if ((addr & 0x1f) >= 0x1b) {
+                return static_cast<uint8_t>(_sidLfsr >> 8);
+            }
+            return 0;
+        }
+        return 0; /* the open I/O area */
     }
     if (addr < 0xdc00) {
         return _color[addr - 0xd800];
@@ -164,8 +179,10 @@ void Memory::ioWrite(uint16_t addr, uint8_t value)
     if (addr < 0xd800) {
         if (_vic != nullptr && addr < 0xd400) {
             _vic->write(static_cast<uint8_t>(addr - 0xd000), value);
+        } else if (addr < 0xd420) {
+            _sid[addr - 0xd400] = value;
         }
-        return; /* SID and the open I/O area ignore writes */
+        return; /* the open I/O area ignores writes */
     }
     if (addr < 0xdc00) {
         _color[addr - 0xd800] = value;
@@ -180,6 +197,34 @@ void Memory::ioWrite(uint16_t addr, uint8_t value)
     if (addr < 0xde00) {
         if (_cia2 != nullptr) {
             _cia2->write(static_cast<uint8_t>(addr - 0xdd00), value);
+        }
+    }
+}
+
+void Memory::sidTick(unsigned cycles)
+{
+    /*
+     * Voice 3 adds its 16 bit frequency to the phase every PHI2 cycle,
+     * every wrap of the phase shifts the noise register once. The
+     * chip uses a 23 bit shift register, 16 bits give the same kind
+     * of value for the random reads. With the frequency zero the
+     * voice does not run and the noise stays - like on the real
+     * hardware, where an untouched voice keeps its output.
+     */
+    const unsigned freq = static_cast<unsigned>(_sid[0x0e])
+                        | (static_cast<unsigned>(_sid[0x0f]) << 8);
+    if (freq == 0) {
+        return;
+    }
+    _sidPhase += freq * cycles;
+    while (_sidPhase >= 0x10000) {
+        _sidPhase -= 0x10000;
+        const uint16_t lfsr = _sidLfsr;
+        const uint16_t bit = static_cast<uint16_t>(
+            ((lfsr >> 15) ^ (lfsr >> 13) ^ (lfsr >> 12) ^ (lfsr >> 10)) & 1);
+        _sidLfsr = static_cast<uint16_t>((lfsr << 1) | bit);
+        if (_sidLfsr == 0) {
+            _sidLfsr = 0xace1; /* the register must never stall */
         }
     }
 }

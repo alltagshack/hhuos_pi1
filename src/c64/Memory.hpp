@@ -41,13 +41,19 @@ public:
 
     void setDevices(Cia* cia1, Cia* cia2, Vic* vic);
 
+    /// Read the I/O area, the VIC registers live at $D000-$D03FF.
+    uint8_t ioRead(uint16_t addr);
+
+    /// Advance the SID oscillators by phi2 cycles (voice 3 carries the
+    /// noise many games read as their random source).
+    void sidTick(unsigned cycles);
+
 private:
     /// The port pins the board pulls up when the 6510 lets them float.
     static const uint8_t PULLUPS = 0x2f;
 
     uint8_t portValue() const;
     bool ioVisible() const;
-    uint8_t ioRead(uint16_t addr);
     void ioWrite(uint16_t addr, uint8_t value);
 
     uint8_t _ram[65536];
@@ -58,4 +64,7 @@ private:
     Cia* _cia1;
     Cia* _cia2;
     Vic* _vic;
+    uint8_t _sid[0x20];   ///< SID register file, $D400-$D41F.
+    uint32_t _sidPhase;   ///< 16 bit phase of voice 3, wraps at 0x10000.
+    uint16_t _sidLfsr;    ///< noise of voice 3, never zero.
 };

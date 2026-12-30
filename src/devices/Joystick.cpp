@@ -20,6 +20,7 @@ const unsigned int PINS[2][5] = {
 };
 
 bool configured = false;
+bool swap = false;
 
 void config()
 {
@@ -43,6 +44,10 @@ uint8_t Joystick::read(unsigned int port)
         return 0;
     }
     config();
+    if (swap) {
+        /* The wiring says port 1, the game wants port 2. */
+        port = 3 - port;
+    }
 
     uint8_t bits = 0;
     for (unsigned int i = 0; i < 5; ++i) {
@@ -64,4 +69,15 @@ uint8_t Joystick::read(unsigned int port)
         return 0;
     }
     return bits;
+}
+
+bool Joystick::toggleSwap()
+{
+    swap = !swap;
+    return swap;
+}
+
+bool Joystick::swapped()
+{
+    return swap;
 }

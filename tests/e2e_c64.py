@@ -400,6 +400,13 @@ def main():
         command("rev\n", r"Pi revision code", 10.0)
         t.check(True, "shell works again after 'c64 off'")
 
+        # The two control ports can be exchanged for the short pin
+        # header that only reaches the pins of port 1.
+        command("joy swap\n", r"joystick ports: swapped")
+        command("joy\n", r", ports swapped")
+        command("joy swap\n", r"joystick ports: normal")
+        t.check(True, "joy swap exchanges the joystick ports")
+
     except Exception as exc:  # noqa: BLE001 - report and clean up
         t.check(False, "infrastructure: %s" % exc)
     finally:

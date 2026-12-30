@@ -15,13 +15,22 @@ class Vic;
  * cells that changed since the last call are drawn, so a quiet screen
  * costs almost nothing: a cell compares its screen code, its color
  * RAM and the eight source bytes (character set or bitmap), a mode or
- * base switch redraws everything. Sprites are not there (M4).
+ * base switch redraws everything. Raster splits replay per line: the
+ * background colors of $D021 and the fine scroll of $D016, and the
+ * border of $D016 hides the outermost column when CSEL selects 38
+ * columns. On top of the cells the eight sprites go, with their
+ * expansion, multicolor, priority against the picture and the
+ * collisions in $D01E/$D01F.
  */
 class Screen {
 public:
     Screen();
 
     void render(Memory& mem, Vic& vic, uint8_t cia2PortA);
+
+    /// Background color of the sample lines 51, 187, 200 and 250.
+    const uint8_t* debugBg() const { return _dbgBg; }
+
 
     static const int COLS = 40; ///< text screen cells per row
     static const int ROWS = 25; ///< text screen rows
@@ -33,16 +42,24 @@ private:
 
     void fill(uint32_t* fb, int xs, int ys, uint32_t col);
     void cell(uint32_t* fb, int xs, int col, int row, int mode,
-        uint8_t ch, uint8_t fg, uint8_t bg, const uint8_t bits[8]);
+        uint8_t ch, uint8_t fg, uint8_t bg, const uint8_t* bgLine,
+        const uint8_t* scroll, uint8_t bg1, uint8_t bg2,
+        const uint8_t bits[8]);
 
     uint8_t _oldChar[COLS * ROWS];
     uint8_t _oldColor[COLS * ROWS];
     uint64_t _oldBits[COLS * ROWS]; ///< source bytes of the last draw
     uint8_t _oldBorder;
     uint8_t _oldBackground;
+    uint8_t _oldBg[2];     ///< $D022/$D023 of the last call
+    uint32_t _oldSplitHash; ///< the split colors of the last call
+    uint8_t _oldRowShift[ROWS]; ///< scroll of every row of the last draw
     uint8_t _oldMode;      ///< VIC mode bits of the last call
     uint8_t _oldEcm[3];    ///< background registers while ECM is on
     uint16_t _oldScreenBase; ///< screen base of the last call
     uint16_t _oldCharBase;   ///< character set/bitmap base of the last call
+    uint16_t _oldSprBox[8][4]; ///< sprite rectangles of the last draw
+    uint8_t _oldCsel;      ///< 38/40 column state of the last call
     bool _valid;
+    uint8_t _dbgBg[4];       ///< sample lines of the last draw
 };

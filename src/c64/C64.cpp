@@ -28,6 +28,13 @@ char screenChar(uint8_t code)
     return '.'; /* lowercase and graphics cells */
 }
 
+void printHexByte(uint8_t v)
+{
+    static const char digits[] = "0123456789abcdef";
+    VESA::me().print(digits[v >> 4]);
+    VESA::me().print(digits[v & 0x0f]);
+}
+
 } // namespace
 
 C64* C64::_active = nullptr;
@@ -199,6 +206,7 @@ void C64::main()
             _cia1.tick(used);
             _cia2.tick(used);
             _vic.tick(used);
+            _mem.sidTick(used);
             const bool irq = _cia1.irq() || _vic.irq();
             _cpu.setIrq(irq);
             if (irq && !_irqLevel) {
@@ -311,6 +319,39 @@ void C64::screenDump()
          */
         VESA::me().print(line);
         VESA::me().print("\n");
+        Calls::calling(Calls::ID::YIELD);
+    }
+}
+
+void C64::screenDumpHex()
+{
+    /*
+     * The same cells as screenDump, but with the raw screen codes and
+     * the color RAM in hex: the text form hides which graphics cell a
+     * code is, and a comparison with another machine needs the exact
+     * values.
+     */
+    const uint8_t bank = static_cast<uint8_t>(~_cia2.portA() & 0x03);
+    const uint8_t video = _vic.reg(0x18);
+    const uint16_t screenBase = static_cast<uint16_t>(
+        (bank << 14) | (((video >> 4) & 0x0f) << 10));
+
+    VESA::me().print("screen:\n");
+    for (int row = 0; row < Screen::ROWS; ++row) {
+        for (int col = 0; col < Screen::COLS; ++col) {
+            printHexByte(_mem.vicRead(static_cast<uint16_t>(
+                screenBase + row * Screen::COLS + col)));
+            VESA::me().print(col == Screen::COLS - 1 ? "\n" : " ");
+        }
+        Calls::calling(Calls::ID::YIELD);
+    }
+    VESA::me().print("colors:\n");
+    for (int row = 0; row < Screen::ROWS; ++row) {
+        for (int col = 0; col < Screen::COLS; ++col) {
+            printHexByte(static_cast<uint8_t>(_mem.color(
+                static_cast<uint16_t>(row * Screen::COLS + col)) & 0x0f));
+            VESA::me().print(col == Screen::COLS - 1 ? "\n" : " ");
+        }
         Calls::calling(Calls::ID::YIELD);
     }
 }

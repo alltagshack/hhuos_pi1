@@ -47,6 +47,12 @@ public:
     Cpu6510& cpu() { return _cpu; }
     Memory& memory() { return _mem; }
 
+    uint8_t cia2PortA() { return _cia2.portA(); }
+
+    Vic& vic() { return _vic; }
+
+    Screen& screen() { return _screen; }
+
     /**
      * Queue a keystroke for the emulated keyboard. The input thread
      * calls this while the machine runs, the frame loop presses and
@@ -106,6 +112,9 @@ public:
      * the shell and the e2e test read them from here.
      */
     void screenDump();
+
+    /// The screen as raw codes and color RAM in hex.
+    void screenDumpHex();
 
     /**
      * Copy a PRG image into the memory of the machine: the first two

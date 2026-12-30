@@ -23,4 +23,16 @@ namespace Joystick {
  */
 uint8_t read(unsigned int port);
 
+/**
+ * Exchange the two control ports: the GPIO pins that are wired as
+ * port 1 are then read as port 2 and the other way round. A short
+ * header that only reaches the pins of port 1 gets the stick on the
+ * port the games ask for without re-soldering.
+ * @return the state after the toggle, true = swapped.
+ */
+bool toggleSwap();
+
+/// true when the two control ports are exchanged.
+bool swapped();
+
 } // namespace Joystick

@@ -16,3 +16,11 @@ kernel.elf
 kernel.img
 ramdisk.bin
 tools/mkramdisk
+
+# Python artifacts of the test runners
+__pycache__/
+*.pyc
+
+# Host test binaries (make test)
+tests/cpu_test
+tests/dis6502_test

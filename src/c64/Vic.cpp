@@ -1,7 +1,8 @@
 #include "c64/Vic.hpp"
 
 Vic::Vic()
-    : _lineCycle(0), _raster(0), _irqLatch(0), _irqEnable(0)
+    : _lineCycle(0), _raster(0), _irqLatch(0), _irqEnable(0),
+      _collE(0), _collF(0), _splitCount(0)
 {
     for (unsigned i = 0; i < sizeof(_reg); ++i) {
         _reg[i] = 0;
@@ -43,15 +44,45 @@ uint8_t Vic::read(uint8_t reg)
         return static_cast<uint8_t>((_reg[0x11] & 0x7f) | ((_raster >> 1) & 0x80));
     case 0x12:
         return static_cast<uint8_t>(_raster & 0xff);
+    case 0x16:
+        /* The two unused bits read as one. */
+        return static_cast<uint8_t>(_reg[0x16] | 0xc0);
     case 0x19:
-        return static_cast<uint8_t>(_irqLatch | (irq() ? 0x80 : 0));
+        return static_cast<uint8_t>(_irqLatch | 0x70 | (irq() ? 0x80 : 0));
     case 0x1a:
         return static_cast<uint8_t>(_irqEnable | 0xf0);
-    case 0x1e:
-    case 0x1f:
-        return 0; /* sprite collisions, cleared by a read */
+    case 0x1e: {
+        /* Sprite collisions, cleared by the read. */
+        const uint8_t v = _collE;
+        _collE = 0;
+        return v;
+    }
+    case 0x1f: {
+        const uint8_t v = _collF;
+        _collF = 0;
+        return v;
+    }
     default:
+        /*
+         * The color registers of $D020-$D02E return their four bits
+         * with the unused upper half set to one.
+         */
+        if (reg >= 0x20 && reg <= 0x2e) {
+            return static_cast<uint8_t>(_reg[reg] | 0xf0);
+        }
         return (reg < 0x40) ? _reg[reg] : 0;
+    }
+}
+
+void Vic::collide(uint8_t spriteSprite, uint8_t spriteBg)
+{
+    if (spriteSprite != 0) {
+        _collE = static_cast<uint8_t>(_collE | spriteSprite);
+        _irqLatch = static_cast<uint8_t>(_irqLatch | 0x02);
+    }
+    if (spriteBg != 0) {
+        _collF = static_cast<uint8_t>(_collF | spriteBg);
+        _irqLatch = static_cast<uint8_t>(_irqLatch | 0x04);
     }
 }
 
@@ -67,6 +98,20 @@ void Vic::write(uint8_t reg, uint8_t value)
         break;
     default:
         if (reg < 0x40) {
+            /*
+             * Border, background and control register changes are the
+             * raster splits: remember line and value so the renderer
+             * can put the right color on every line.
+             */
+            if ((reg == 0x20 || reg == 0x21 || reg == 0x16)
+                    && _splitCount < SPLITS) {
+                _splits[_splitCount].line =
+                    static_cast<uint16_t>(_raster);
+                _splits[_splitCount].reg = reg;
+                _splits[_splitCount].value = value;
+                _splits[_splitCount].old = _reg[reg];
+                ++_splitCount;
+            }
             _reg[reg] = value;
         }
         break;

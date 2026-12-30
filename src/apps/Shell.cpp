@@ -57,6 +57,17 @@ Shell::Shell () : Thread() {
     _c64 = nullptr;
     _c64Kbd = false;
     _tilde = false;
+    /*
+     * clean() cuts the buffer at the first '\0' and starts from the
+     * count. The object lives on the heap, and the first bytes of the
+     * heap are raw RAM on the Pi - QEMU zeroes it, the firmware does
+     * not (src/link.ld moved the heap to 0x180000 with the ramdisk).
+     * An undefined count made clean() run past the buffer and smash
+     * the chunk list, and the boot stopped right after
+     * "boot: interrupts enabled".
+     */
+    _count = 0;
+    _line[0] = '\0';
     clean();
 }
 
@@ -224,9 +235,12 @@ bool Shell::tryExecute () {
             "c64             start the emulated C64 (display and keyboard)\n"
             "c64 off         stop it and give display and keyboard back\n"
             "c64 regs        registers of the emulated 6510\n"
+            "c64 vic         VIC and bank registers of the machine\n"
             "c64 dis fd50    disassemble 16 instructions at a hex address\n"
+            "c64 peek 1e2d   one byte of the machine in hex\n"
             "c64 fps         frame rate, work time and IRQ rate of the machine\n"
             "c64 screen      text screen of the machine on the console\n"
+            "c64 screen hex  the same with raw codes and colors in hex\n"
             "~~              while the c64 has the keyboard: back to shell\n"
             "ctrl+space      hold CTRL in the machine (the color keys),\n"
             "                ctrl+L = C= key, ctrl+O = SHIFT (graphics),\n"
@@ -249,7 +263,8 @@ bool Shell::tryExecute () {
             "halt,reset,off  change system state\n"
             "rev             print board revision number\n"
             "ticks           measure tick, call and switch rates (1 second)\n"
-            "joy             raw states of the two joystick GPIO ports\n\n"
+            "joy             raw states of the two joystick GPIO ports\n"
+            "joy swap        exchange joystick 1 and 2 (short pin header)\n\n"
         );
     } else if (CharTool::equal(_line, "c64")) {
         if (_c64 == nullptr) {
@@ -322,6 +337,64 @@ bool Shell::tryExecute () {
             VESA::me().print("\n");
         }
 
+    } else if (CharTool::equal(_line, "c64 vic")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            Memory& ram = _c64->memory();
+            VESA::me().print("c64 vic: d011=");
+            VESA::me().print(ram.ioRead(0xd011), 16, true);
+            VESA::me().print(" d012=");
+            VESA::me().print(ram.ioRead(0xd012), 16, true);
+            VESA::me().print(" d016=");
+            VESA::me().print(ram.ioRead(0xd016), 16, true);
+            VESA::me().print(" d018=");
+            VESA::me().print(ram.ioRead(0xd018), 16, true);
+            VESA::me().print(" d019=");
+            VESA::me().print(ram.ioRead(0xd019), 16, true);
+            VESA::me().print(" d01a=");
+            VESA::me().print(ram.ioRead(0xd01a), 16, true);
+            VESA::me().print(" d021=");
+            VESA::me().print(ram.ioRead(0xd021), 16, true);
+            VESA::me().print(" d022=");
+            VESA::me().print(ram.ioRead(0xd022), 16, true);
+            VESA::me().print(" d023=");
+            VESA::me().print(ram.ioRead(0xd023), 16, true);
+            VESA::me().print(" bank=");
+            VESA::me().print(static_cast<int>(~_c64->cia2PortA() & 0x03));
+            VESA::me().print(" splits=");
+            Vic& vic = _c64->vic();
+            VESA::me().print(static_cast<int>(vic.splitCount()));
+            for (unsigned i = 0; i < vic.splitCount(); ++i) {
+                const Vic::Split& s = vic.splits()[i];
+                VESA::me().print(" [");
+                VESA::me().print(static_cast<int>(s.line));
+                VESA::me().print(":");
+                if (s.reg < 0x10) {
+                    VESA::me().print("0");
+                }
+                VESA::me().print(s.reg, 16, true);
+                VESA::me().print("=");
+                if (s.value < 0x10) {
+                    VESA::me().print("0");
+                }
+                VESA::me().print(s.value, 16, true);
+                VESA::me().print("]");
+            }
+            VESA::me().print(" bg=");
+            const uint8_t* dbg = _c64->screen().debugBg();
+            for (int i = 0; i < 4; ++i) {
+                if (i > 0) {
+                    VESA::me().print(",");
+                }
+                if (dbg[i] < 0x10) {
+                    VESA::me().print("0");
+                }
+                VESA::me().print(dbg[i], 16, true);
+            }
+            VESA::me().print("\n");
+        }
+
     } else if (CharTool::startsWith(_line, "c64 dis ")) {
         if (_c64 == nullptr) {
             VESA::me().print("no c64 running\n");
@@ -334,6 +407,25 @@ bool Shell::tryExecute () {
                 VESA::me().print(buf);
                 VESA::me().print("\n");
             }
+        }
+
+    } else if (CharTool::startsWith(_line, "c64 peek ")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            const uint16_t addr = hexTo16(&(_line[9]));
+            Memory& ram = _c64->memory();
+            /* The I/O area answers through the chips, the rest is RAM. */
+            const uint8_t v = (addr >= 0xd000 && addr < 0xe000)
+                ? ram.ioRead(addr) : ram.ram(addr);
+            VESA::me().print("c64 peek ");
+            VESA::me().print(addr, 16, true);
+            VESA::me().print(" = ");
+            if (v < 0x10) {
+                VESA::me().print("0");
+            }
+            VESA::me().print(v, 16, true);
+            VESA::me().print("\n");
         }
 
     } else if (CharTool::equal(_line, "c64 fps")) {
@@ -362,6 +454,13 @@ bool Shell::tryExecute () {
             VESA::me().print("no c64 running\n");
         } else {
             _c64->screenDump();
+        }
+
+    } else if (CharTool::equal(_line, "c64 screen hex")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            _c64->screenDumpHex();
         }
 
     } else if (CharTool::equal(_line, "ramdisk")) {
@@ -566,6 +665,15 @@ bool Shell::tryExecute () {
         VESA::me().print("mode:        ").print(Scheduler::_mode, 10).print("\n");
         VESA::me().print("threads:     ").print(Scheduler::chain.size(), 10).print("\n");
     
+    } else if (CharTool::equal(_line, "joy swap")) {
+        /*
+         * For the short header that only reaches the pins of port 1:
+         * the stick then answers on the port the games ask for.
+         */
+        const bool on = Joystick::toggleSwap();
+        VESA::me().print("joystick ports: ")
+            .print(on ? "swapped" : "normal").print("\n");
+
     } else if (CharTool::equal(_line, "joy")) {
         /*
          * Raw pin states of the two control ports, for the wiring
@@ -574,7 +682,11 @@ bool Shell::tryExecute () {
         VESA::me().print("joy 1: ").print(Joystick::read(1), 16);
         VESA::me().print("  joy 2: ").print(Joystick::read(2), 16);
         VESA::me().print(
-            "  (bit 0-4: up down left right fire, 0 = pressed)\n");
+            "  (bit 0-4: up down left right fire, 0 = pressed)");
+        if (Joystick::swapped()) {
+            VESA::me().print(", ports swapped");
+        }
+        VESA::me().print("\n");
     
     } else {
         result = false;

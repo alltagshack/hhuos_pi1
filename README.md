@@ -1,5 +1,7 @@
 # C64 Pi1 OS
 
+*WIP !!! 2026-12-30*
+
 Bare-metal Commodore 64 emulation on a Raspberry Pi 1
 (BCM2835 / ARM1176JZF-S, ARMv6, no MMU).
 
@@ -15,6 +17,10 @@ The project combines three code bases:
   this project uses a flat 64 KiB C64 address space instead.
 
 ![Emulation works on real Pi1 and qemu](Screenshot.jpg)
+
+## Get it
+
+[Download some Examples](https://www.dropbox.com/scl/fo/9p4ebghemkd8iclpxy9bw/AJEiyk45slDEMeRvCAG7vQ8?rlkey=alpwfhoriyjqtk5p6k1wex4ka&st=hrjtwigi&dl=0)
 
 ## Related projects
 
