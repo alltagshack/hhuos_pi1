@@ -36,19 +36,26 @@ public:
     /*
      * A register change of the running frame: games switch the
      * background color or the scroll register on certain raster
-     * lines to split the picture. The renderer replays these to
-     * build one value per line.
+     * lines to split the picture, and they reload sprite positions
+     * in the middle of the frame (multiplexing). The renderer
+     * replays these to build one value per line.
      */
     struct Split {
         uint16_t line;  ///< raster line of the write
-        uint8_t reg;    ///< $20 border, $21 background, $16 control
+        uint8_t reg;    ///< $20 border, $21 background, $16 control,
+                        ///< $00-$10 sprite registers, $40+ sprite pointer
         uint8_t value;  ///< value written
         uint8_t old;    ///< value before the write
     };
-    static const unsigned SPLITS = 32;
+    static const unsigned SPLITS = 96;
     const Split* splits() const { return _splits; }
     unsigned splitCount() const { return _splitCount; }
-    void clearSplits() { _splitCount = 0; }
+    /// Start the next frame's log at the current raster line.
+    void clearSplits() { _splitCount = 0; _startLine = _raster; }
+    unsigned startLine() const { return _startLine; }
+
+    /// A write the renderer needs to see with its raster line.
+    void noteWrite(uint8_t reg, uint8_t value, uint8_t old);
 
 private:
     static const unsigned CYCLES_PER_LINE = 63;
@@ -65,4 +72,5 @@ private:
     uint8_t _collF; ///< $D01F, sprite against the picture
     Split _splits[SPLITS];
     unsigned _splitCount;
+    unsigned _startLine; ///< raster line the current log began at
 };

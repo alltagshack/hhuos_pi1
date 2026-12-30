@@ -1,8 +1,27 @@
 #include "c64/Vic.hpp"
 
+namespace {
+
+/*
+ * The registers the renderer has to see with their raster line: the
+ * sprite positions and sizes (games reload them mid-frame), the
+ * background and scroll for raster splits and, from Memory, the
+ * sprite data pointers at $40+ in the log.
+ */
+bool loggedReg(uint8_t reg)
+{
+    return reg <= 0x10 || reg == 0x15 || reg == 0x17
+        || (reg >= 0x1b && reg <= 0x1d)
+        || (reg >= 0x27 && reg <= 0x2e)
+        || reg == 0x16 || reg == 0x20 || reg == 0x21
+        || reg >= 0x40;
+}
+
+} // namespace
+
 Vic::Vic()
     : _lineCycle(0), _raster(0), _irqLatch(0), _irqEnable(0),
-      _collE(0), _collF(0), _splitCount(0)
+      _collE(0), _collF(0), _splitCount(0), _startLine(0)
 {
     for (unsigned i = 0; i < sizeof(_reg); ++i) {
         _reg[i] = 0;
@@ -86,6 +105,18 @@ void Vic::collide(uint8_t spriteSprite, uint8_t spriteBg)
     }
 }
 
+void Vic::noteWrite(uint8_t reg, uint8_t value, uint8_t old)
+{
+    if (_splitCount >= SPLITS) {
+        return;
+    }
+    _splits[_splitCount].line = static_cast<uint16_t>(_raster);
+    _splits[_splitCount].reg = reg;
+    _splits[_splitCount].value = value;
+    _splits[_splitCount].old = old;
+    ++_splitCount;
+}
+
 void Vic::write(uint8_t reg, uint8_t value)
 {
     switch (reg) {
@@ -99,18 +130,11 @@ void Vic::write(uint8_t reg, uint8_t value)
     default:
         if (reg < 0x40) {
             /*
-             * Border, background and control register changes are the
-             * raster splits: remember line and value so the renderer
-             * can put the right color on every line.
+             * Splits and sprite reloads: remember line and value so
+             * the renderer can put the right state on every line.
              */
-            if ((reg == 0x20 || reg == 0x21 || reg == 0x16)
-                    && _splitCount < SPLITS) {
-                _splits[_splitCount].line =
-                    static_cast<uint16_t>(_raster);
-                _splits[_splitCount].reg = reg;
-                _splits[_splitCount].value = value;
-                _splits[_splitCount].old = _reg[reg];
-                ++_splitCount;
+            if (loggedReg(reg)) {
+                noteWrite(reg, value, _reg[reg]);
             }
             _reg[reg] = value;
         }

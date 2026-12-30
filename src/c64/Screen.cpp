@@ -51,7 +51,7 @@ const uint8_t NO_ECM = 0xff; ///< no extended background color mode
 } // namespace
 
 Screen::Screen()
-    : _oldBorder(0), _oldBackground(0), _oldSplitHash(0), _oldMode(0xff),
+    : _oldBorder(0), _oldMode(0xff),
       _oldScreenBase(0), _oldCharBase(0), _oldCsel(0xff), _valid(false)
 {
     for (unsigned i = 0; i < sizeof(_oldChar); ++i) {
@@ -64,6 +64,9 @@ Screen::Screen()
     }
     for (unsigned i = 0; i < sizeof(_oldBg); ++i) {
         _oldBg[i] = 0;
+    }
+    for (unsigned i = 0; i < sizeof(_oldBgRow); ++i) {
+        _oldBgRow[i] = 0;
     }
     for (unsigned i = 0; i < sizeof(_oldRowShift); ++i) {
         _oldRowShift[i] = 0;
@@ -211,100 +214,6 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     const uint8_t bg2 = vic.reg(0x23);
 
     /*
-     * The background color and the fine scroll of every raster line:
-     * games split the picture with raster interrupts, so replay the
-     * register writes of the frame onto the lines they happened at.
-     * The buffers of the frame are cleared after the replay.
-     */
-    uint8_t bgLine[VIC_LINES];
-    uint8_t scrollLine[VIC_LINES];
-    const unsigned splits = vic.splitCount();
-    const Vic::Split* split = vic.splits();
-    unsigned first = 0;
-    while (first < splits && split[first].reg != 0x21) {
-        ++first;
-    }
-    const uint8_t bgBase = (first < splits)
-        ? static_cast<uint8_t>(split[first].old & 0x0f) : background;
-    unsigned firstScroll = 0;
-    while (firstScroll < splits && split[firstScroll].reg != 0x16) {
-        ++firstScroll;
-    }
-    const uint8_t scrollBase = (firstScroll < splits)
-        ? static_cast<uint8_t>(split[firstScroll].old & 0x07)
-        : static_cast<uint8_t>(ctrl2 & 0x07);
-    for (int line = 0; line < VIC_LINES; ++line) {
-        bgLine[line] = bgBase;
-        scrollLine[line] = scrollBase;
-    }
-    for (unsigned i = 0; i < splits; ++i) {
-        if (split[i].reg != 0x21 && split[i].reg != 0x16) {
-            continue;
-        }
-        const uint8_t which = split[i].reg;
-        unsigned end = VIC_LINES;
-        for (unsigned j = i + 1; j < splits; ++j) {
-            if (split[j].reg == which) {
-                if (split[j].line > split[i].line) {
-                    end = split[j].line;
-                }
-                break;
-            }
-        }
-        for (unsigned line = split[i].line; line < end; ++line) {
-            if (which == 0x21) {
-                bgLine[line] = static_cast<uint8_t>(split[i].value & 0x0f);
-            } else {
-                scrollLine[line] = static_cast<uint8_t>(split[i].value & 0x07);
-            }
-        }
-    }
-    /*
-     * A changed split pattern touches many cells: redraw them all.
-     * The scroll is handled per row below - it changes with nearly
-     * every frame and must not force a full redraw.
-     */
-    uint32_t splitHash = 2166136261u;
-    for (int line = SCREEN_TOP; line < SCREEN_TOP + SCREEN_LINES; ++line) {
-        splitHash = (splitHash ^ bgLine[line]) * 16777619u;
-    }
-    uint8_t rowShift[ROWS];
-    for (int row = 0; row < ROWS; ++row) {
-        uint8_t h = 0;
-        for (int r = 0; r < 8; ++r) {
-            h = static_cast<uint8_t>(h * 3 + scrollLine[SCREEN_TOP + row * 8 + r]);
-        }
-        rowShift[row] = h;
-    }
-    _dbgBg[0] = bgLine[SCREEN_TOP];
-    _dbgBg[1] = bgLine[187];
-    _dbgBg[2] = bgLine[200];
-    _dbgBg[3] = bgLine[250];
-
-    /* CSEL off means 38 columns: the border eats one at each side. */
-    const bool csel = (ctrl2 & 0x08) != 0;
-    const bool all = !_valid || border != _oldBorder
-                             || background != _oldBackground
-                             || bg1 != _oldBg[0] || bg2 != _oldBg[1]
-                             || splitHash != _oldSplitHash
-                             || mode != _oldMode
-                             || (csel ? 1 : 0) != _oldCsel
-                             || vic.reg(0x02) != _oldEcm[0]
-                             || vic.reg(0x03) != _oldEcm[1]
-                             || vic.reg(0x04) != _oldEcm[2];
-
-    /* The C64 picture is centered, everything else is border color. */
-    const int left = (xs - WIDTH) / 2;
-    const int top = (ys - HEIGHT) / 2;
-
-    if (all) {
-        const uint32_t col = PALETTE[border];
-        for (int y = 0; y < ys; ++y) {
-            fill(fb + y * xs, xs, 1, col);
-        }
-    }
-
-    /*
      * $D018 holds the screen at bits 4-7 and the character set at bits
      * 1-3, both relative to the 16 KiB bank CIA2 port A selects. The
      * bitmap sits at bit 3 of $D018 instead of the character set.
@@ -328,6 +237,161 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     const bool base = screenBase != _oldScreenBase
                    || srcBase != _oldCharBase;
 
+    /*
+     * Replay the register log of the frame in raster order, starting
+     * at the line the frame began at (the log wraps at 311). Every
+     * line gets the background color and fine scroll of that moment,
+     * and whenever a sprite's Y position comes up that sprite starts
+     * again with the position, size and data pointer of that moment -
+     * that is how a game shows more than eight sprites by reloading
+     * them in raster interrupts (multiplexing).
+     */
+    uint8_t bgLine[VIC_LINES];
+    uint8_t scrollLine[VIC_LINES];
+    struct Seg {
+        uint8_t s;     ///< sprite 0..7
+        uint16_t x;    ///< sprite X, 0..511
+        uint8_t y;     ///< raster line the sprite starts at
+        uint8_t w, h;  ///< source size: 24/48 and 21/42
+        uint8_t mc;    ///< multicolor bit of the sprite
+        uint8_t back;  ///< priority behind the picture
+        uint8_t ptr;   ///< sprite data pointer
+        uint8_t col;   ///< sprite color $D027+s
+    };
+    static const unsigned SEGS = 40;
+    Seg segs[SEGS];
+    unsigned segCount = 0;
+
+    /*
+     * The register state at the start of the frame: the current
+     * values with this frame's writes undone in reverse order.
+     */
+    uint8_t st[0x48];
+    for (int r = 0; r <= 0x10; ++r) {
+        st[r] = vic.reg(r);
+    }
+    st[0x15] = vic.reg(0x15);
+    st[0x17] = vic.reg(0x17);
+    st[0x1b] = vic.reg(0x1b);
+    st[0x1c] = vic.reg(0x1c);
+    st[0x1d] = vic.reg(0x1d);
+    for (int s = 0; s < 8; ++s) {
+        st[0x27 + s] = vic.reg(0x27 + s);
+    }
+    for (int p = 0; p < 8; ++p) {
+        st[0x40 + p] = mem.vicRead(
+            static_cast<uint16_t>((bank << 14) | 0x07f8 | p));
+    }
+    uint8_t bg = background;
+    uint8_t scrollv = static_cast<uint8_t>(ctrl2 & 0x07);
+    const unsigned splits = vic.splitCount();
+    const Vic::Split* split = vic.splits();
+    for (unsigned i = splits; i-- > 0;) {
+        const uint8_t reg = split[i].reg;
+        if (reg == 0x21) {
+            bg = static_cast<uint8_t>(split[i].old & 0x0f);
+        } else if (reg == 0x16) {
+            scrollv = static_cast<uint8_t>(split[i].old & 0x07);
+        } else if (reg != 0x20 && reg < 0x48) {
+            st[reg] = split[i].old;
+        }
+    }
+
+    /*
+     * Walk the frame line by line and apply the writes as they come.
+     * A sprite is already displaying when its Y is changed, so it
+     * keeps its old position until that display window has passed.
+     */
+    uint16_t activeUntil[8];
+    for (int s = 0; s < 8; ++s) {
+        activeUntil[s] = 0;
+    }
+    unsigned wi = 0;
+    const unsigned startLine = vic.startLine();
+    for (unsigned k = 0; k < VIC_LINES; ++k) {
+        const unsigned line = (startLine + k) % VIC_LINES;
+        while (wi < splits && split[wi].line == line) {
+            const uint8_t reg = split[wi].reg;
+            if (reg == 0x21) {
+                bg = static_cast<uint8_t>(split[wi].value & 0x0f);
+            } else if (reg == 0x16) {
+                scrollv = static_cast<uint8_t>(split[wi].value & 0x07);
+            } else if (reg != 0x20 && reg < 0x48) {
+                st[reg] = split[wi].value;
+            }
+            ++wi;
+        }
+        bgLine[line] = bg;
+        scrollLine[line] = scrollv;
+        for (int s = 0; s < 8; ++s) {
+            if (((st[0x15] >> s) & 1) == 0 || line < activeUntil[s]
+                    || st[s * 2 + 1] != line || segCount >= SEGS) {
+                continue;
+            }
+            Seg& g = segs[segCount++];
+            g.s = static_cast<uint8_t>(s);
+            g.x = static_cast<uint16_t>(
+                st[s * 2] | (((st[0x10] >> s) & 1) << 8));
+            g.y = static_cast<uint8_t>(line);
+            g.w = static_cast<uint8_t>(
+                24 * (((st[0x1d] >> s) & 1) ? 2 : 1));
+            g.h = static_cast<uint8_t>(
+                21 * (((st[0x17] >> s) & 1) ? 2 : 1));
+            g.mc = static_cast<uint8_t>((st[0x1c] >> s) & 1);
+            g.back = static_cast<uint8_t>((st[0x1b] >> s) & 1);
+            g.ptr = st[0x40 + s];
+            g.col = static_cast<uint8_t>(st[0x27 + s] & 0x0f);
+            activeUntil[s] = static_cast<uint16_t>(line + g.h);
+        }
+    }
+    /*
+     * The background of every row: a raster split that moved by one
+     * line must not redraw the whole picture, only the rows whose
+     * lines really changed. The scroll is handled the same way per
+     * row - it changes with nearly every frame.
+     */
+    uint8_t bgRow[ROWS];
+    for (int row = 0; row < ROWS; ++row) {
+        uint32_t h = 2166136261u;
+        for (int r = 0; r < 8; ++r) {
+            h = (h ^ bgLine[SCREEN_TOP + row * 8 + r]) * 16777619u;
+        }
+        bgRow[row] = static_cast<uint8_t>(h ^ (h >> 16));
+    }
+    uint8_t rowShift[ROWS];
+    for (int row = 0; row < ROWS; ++row) {
+        uint8_t h = 0;
+        for (int r = 0; r < 8; ++r) {
+            h = static_cast<uint8_t>(h * 3 + scrollLine[SCREEN_TOP + row * 8 + r]);
+        }
+        rowShift[row] = h;
+    }
+    _dbgBg[0] = bgLine[SCREEN_TOP];
+    _dbgBg[1] = bgLine[187];
+    _dbgBg[2] = bgLine[200];
+    _dbgBg[3] = bgLine[250];
+
+    /* CSEL off means 38 columns: the border eats one at each side. */
+    const bool csel = (ctrl2 & 0x08) != 0;
+    const bool all = !_valid || border != _oldBorder
+                             || bg1 != _oldBg[0] || bg2 != _oldBg[1]
+                             || mode != _oldMode
+                             || (csel ? 1 : 0) != _oldCsel
+                             || vic.reg(0x02) != _oldEcm[0]
+                             || vic.reg(0x03) != _oldEcm[1]
+                             || vic.reg(0x04) != _oldEcm[2];
+
+    /* The C64 picture is centered, everything else is border color. */
+    const int left = (xs - WIDTH) / 2;
+    const int top = (ys - HEIGHT) / 2;
+
+    if (all) {
+        const uint32_t col = PALETTE[border];
+        for (int y = 0; y < ys; ++y) {
+            fill(fb + y * xs, xs, 1, col);
+        }
+    }
+
     _oldEcm[0] = vic.reg(0x02);
     _oldEcm[1] = vic.reg(0x03);
     _oldEcm[2] = vic.reg(0x04);
@@ -335,54 +399,65 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     uint32_t* const picture = fb + top * xs + left;
 
     /*
-     * The sprite rectangles of this frame, merged with the ones of
-     * the last call: their cells must be drawn again, the old spot
-     * has to lose the sprite and the new one needs the picture
-     * behind it before the sprite goes on top.
+     * The rectangles the sprites cover this frame, merged with the
+     * ones of the last call: their cells must be drawn again, the old
+     * spot has to lose the sprite and the new one needs the picture
+     * behind it before the sprite goes on top. A sprite may start at
+     * several places in one frame (multiplexing), all of them count.
      */
-    const uint8_t sprEnable = vic.reg(0x15);
-    const uint8_t sprXmsb = vic.reg(0x10);
     uint16_t sprNew[8][4];
     uint16_t sprBox[8][4];
     for (int s = 0; s < 8; ++s) {
-        uint16_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        if ((sprEnable >> s) & 1) {
-            const int sx = vic.reg(s * 2) | (((sprXmsb >> s) & 1) << 8);
-            const int sy = vic.reg(s * 2 + 1);
-            int ax = (sx - 24) * SCALE;
-            int ay = (sy - 51) * SCALE;
-            int bx = ax + 24 * (((vic.reg(0x1d) >> s) & 1) ? 2 : 1) * SCALE;
-            int by = ay + 21 * (((vic.reg(0x17) >> s) & 1) ? 2 : 1) * SCALE;
-            if (ax < 0) { ax = 0; }
-            if (ay < 0) { ay = 0; }
-            if (bx > WIDTH) { bx = WIDTH; }
-            if (by > HEIGHT) { by = HEIGHT; }
-            if (ax < bx && ay < by) {
-                x0 = static_cast<uint16_t>(ax);
-                y0 = static_cast<uint16_t>(ay);
-                x1 = static_cast<uint16_t>(bx);
-                y1 = static_cast<uint16_t>(by);
+        int ax = 0, ay = 0, bx = 0, by = 0;
+        bool any = false;
+        for (unsigned gi = 0; gi < segCount; ++gi) {
+            const Seg& g = segs[gi];
+            if (g.s != s) {
+                continue;
+            }
+            int px0 = (g.x - 24) * SCALE;
+            int py0 = (g.y - 51) * SCALE;
+            int px1 = px0 + g.w * SCALE;
+            int py1 = py0 + g.h * SCALE;
+            if (px0 < 0) { px0 = 0; }
+            if (py0 < 0) { py0 = 0; }
+            if (px1 > WIDTH) { px1 = WIDTH; }
+            if (py1 > HEIGHT) { py1 = HEIGHT; }
+            if (px0 >= px1 || py0 >= py1) {
+                continue;
+            }
+            if (!any) {
+                ax = px0;
+                ay = py0;
+                bx = px1;
+                by = py1;
+                any = true;
+            } else {
+                if (px0 < ax) { ax = px0; }
+                if (py0 < ay) { ay = py0; }
+                if (px1 > bx) { bx = px1; }
+                if (py1 > by) { by = py1; }
             }
         }
-        sprNew[s][0] = x0;
-        sprNew[s][1] = y0;
-        sprNew[s][2] = x1;
-        sprNew[s][3] = y1;
+        sprNew[s][0] = static_cast<uint16_t>(ax);
+        sprNew[s][1] = static_cast<uint16_t>(ay);
+        sprNew[s][2] = static_cast<uint16_t>(bx);
+        sprNew[s][3] = static_cast<uint16_t>(by);
         const uint16_t* old = _oldSprBox[s];
-        if (old[2] > old[0] && x1 > x0) {
-            sprBox[s][0] = (old[0] < x0) ? old[0] : x0;
-            sprBox[s][1] = (old[1] < y0) ? old[1] : y0;
-            sprBox[s][2] = (old[2] > x1) ? old[2] : x1;
-            sprBox[s][3] = (old[3] > y1) ? old[3] : y1;
+        if (old[2] > old[0] && bx > ax) {
+            sprBox[s][0] = (old[0] < ax) ? old[0] : static_cast<uint16_t>(ax);
+            sprBox[s][1] = (old[1] < ay) ? old[1] : static_cast<uint16_t>(ay);
+            sprBox[s][2] = (old[2] > bx) ? old[2] : static_cast<uint16_t>(bx);
+            sprBox[s][3] = (old[3] > by) ? old[3] : static_cast<uint16_t>(by);
         } else if (old[2] > old[0]) {
             for (int k = 0; k < 4; ++k) {
                 sprBox[s][k] = old[k];
             }
         } else {
-            sprBox[s][0] = x0;
-            sprBox[s][1] = y0;
-            sprBox[s][2] = x1;
-            sprBox[s][3] = y1;
+            sprBox[s][0] = sprNew[s][0];
+            sprBox[s][1] = sprNew[s][1];
+            sprBox[s][2] = sprNew[s][2];
+            sprBox[s][3] = sprNew[s][3];
         }
     }
 
@@ -431,6 +506,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             }
 
             if (!all && !base && !spr && rowShift[row] == _oldRowShift[row]
+                    && bgRow[row] == _oldBgRow[row]
                     && ch == _oldChar[i] && fg == _oldColor[i]
                     && sig == _oldBits[i]) {
                 continue;
@@ -481,53 +557,47 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     }
 
     /*
-     * The eight sprites: 24x21 source pixels each, doubled when the
-     * expansion bits say so, two bits per pixel in multicolor. The
-     * pointer at $07F8 in the current bank names the 63 bytes of the
-     * sprite data. What a sprite touches of the picture ends up in
-     * $D01F, what it touches of another sprite in $D01E.
+     * The sprite data: 63 bytes at the pointer in $07F8 of the
+     * current bank, fetched once per pointer of the frame. What a
+     * sprite touches of the picture ends up in $D01F, what it touches
+     * of another sprite in $D01E.
      */
     uint8_t collE = 0;
     uint8_t collF = 0;
-    int sprX[8], sprY[8], sprW[8], sprH[8];
-    bool sprOn[8], sprMc[8], sprBack[8];
-    uint8_t sprCol[8];
-    uint8_t sprRaw[8][63];
-    for (int s = 0; s < 8; ++s) {
-        sprOn[s] = ((sprEnable >> s) & 1) != 0;
-        if (!sprOn[s]) {
-            continue;
+    uint8_t rawCache[4][63];
+    uint8_t rawPtr[4];
+    unsigned rawCount = 0;
+    const auto rawOf = [&](uint8_t ptr) -> const uint8_t* {
+        for (unsigned i = 0; i < rawCount; ++i) {
+            if (rawPtr[i] == ptr) {
+                return rawCache[i];
+            }
         }
-        sprX[s] = vic.reg(s * 2) | (((sprXmsb >> s) & 1) << 8);
-        sprY[s] = vic.reg(s * 2 + 1);
-        sprW[s] = 24 * (((vic.reg(0x1d) >> s) & 1) ? 2 : 1);
-        sprH[s] = 21 * (((vic.reg(0x17) >> s) & 1) ? 2 : 1);
-        sprMc[s] = ((vic.reg(0x1c) >> s) & 1) != 0;
-        sprBack[s] = ((vic.reg(0x1b) >> s) & 1) != 0;
-        sprCol[s] = static_cast<uint8_t>(vic.reg(0x27 + s) & 0x0f);
-        const uint8_t ptr = mem.vicRead(
-            static_cast<uint16_t>((bank << 14) | 0x07f8 | s));
+        const unsigned slot = (rawCount < 4) ? rawCount++ : 0;
+        rawPtr[slot] = ptr;
         const uint16_t data = static_cast<uint16_t>((bank << 14) | (ptr << 6));
         for (int b = 0; b < 63; ++b) {
-            sprRaw[s][b] = mem.vicRead(static_cast<uint16_t>(data + b));
+            rawCache[slot][b] = mem.vicRead(static_cast<uint16_t>(data + b));
         }
-    }
+        return rawCache[slot];
+    };
 
     /* Is a source pixel of the sprite set? rx/ry are relative. */
-    const auto opaque = [&](int s, int rx, int ry) -> bool {
+    const auto opaque = [&](const Seg& g, int rx, int ry) -> bool {
         if (rx < 0 || ry < 0) {
             return false;
         }
-        const int dx = sprW[s] / 24;
-        const int dy = sprH[s] / 21;
-        const int sx = rx / dx;
-        const int sy = ry / dy;
+        const int dx = g.w / 24;
+        const int dy = g.h / 21;
+        const int sx = (dx == 1) ? rx : rx >> 1;
+        const int sy = (dy == 1) ? ry : ry >> 1;
         if (sx > 23 || sy > 20) {
             return false;
         }
-        const uint8_t byte = sprRaw[s][sy * 3 + (sx >> 3)];
-        if (sprMc[s]) {
-            return ((byte >> (6 - ((sx >> 1) << 1))) & 0x03) != 0;
+        const uint8_t byte = rawOf(g.ptr)[sy * 3 + (sx >> 3)];
+        if (g.mc) {
+            /* Two bits per pixel, four pairs to the byte. */
+            return ((byte >> (6 - (((sx >> 1) & 3) << 1))) & 0x03) != 0;
         }
         return (byte & (0x80 >> (sx & 7))) != 0;
     };
@@ -577,99 +647,112 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
 
     const uint32_t mcCols[2] = { PALETTE[vic.reg(0x25) & 0x0f],
                                  PALETTE[vic.reg(0x26) & 0x0f] };
-    for (int s = 0; s < 8; ++s) {
-        if (!sprOn[s]) {
-            continue;
-        }
-        const int dx = sprW[s] / 24;
-        const int dy = sprH[s] / 21;
-        const int ox = (sprX[s] - 24) * SCALE;
-        const int oy = (sprY[s] - 51) * SCALE;
-        const uint32_t color = PALETTE[sprCol[s]];
-        bool hitBg = false;
-        for (int sr = 0; sr < 21; ++sr) {
-            const int y = oy + sr * dy * SCALE;
-            if (y + dy * SCALE <= 0 || y >= HEIGHT) {
+    /*
+     * Draw the sprites, sprite 7 first and sprite 0 last: on the real
+     * chip sprite 0 has the highest priority and covers the others
+     * where they overlap. Every start of a sprite (a segment) draws
+     * with the size, mode and data of that moment.
+     */
+    for (int s = 7; s >= 0; --s) {
+        for (unsigned gi = 0; gi < segCount; ++gi) {
+            const Seg& g = segs[gi];
+            if (g.s != s) {
                 continue;
             }
-            for (int sb = 0; sb < 3; ++sb) {
-                const uint8_t byte = sprRaw[s][sr * 3 + sb];
-                const int parts = sprMc[s] ? 4 : 8;
-                for (int p = 0; p < parts; ++p) {
-                    int x, w;
-                    uint32_t col;
-                    if (sprMc[s]) {
-                        const int pair = (byte >> (6 - p * 2)) & 0x03;
-                        if (pair == 0) {
-                            continue;
-                        }
-                        x = ox + (sb * 4 + p * 2) * dx * SCALE;
-                        w = 2 * dx * SCALE;
-                        col = (pair == 1) ? mcCols[0]
-                           : (pair == 2) ? color : mcCols[1];
-                    } else {
-                        if ((byte & (0x80 >> p)) == 0) {
-                            continue;
-                        }
-                        x = ox + (sb * 8 + p) * dx * SCALE;
-                        w = dx * SCALE;
-                        col = color;
-                    }
-                    const int h = dy * SCALE;
-                    for (int yy = y; yy < y + h; ++yy) {
-                        if (yy < 0 || yy >= HEIGHT) {
-                            continue;
-                        }
-                        uint32_t* line = picture + yy * xs;
-                        for (int xx = x; xx < x + w; ++xx) {
-                            if (xx < winX0 || xx >= winX1) {
+            const uint8_t* const raw = rawOf(g.ptr);
+            const int dx = g.w / 24;
+            const int dy = g.h / 21;
+            const int ox = (g.x - 24) * SCALE;
+            const int oy = (g.y - 51) * SCALE;
+            const uint32_t color = PALETTE[g.col];
+            bool hitBg = false;
+            for (int sr = 0; sr < 21; ++sr) {
+                const int y = oy + sr * dy * SCALE;
+                if (y + dy * SCALE <= 0 || y >= HEIGHT) {
+                    continue;
+                }
+                for (int sb = 0; sb < 3; ++sb) {
+                    const uint8_t byte = raw[sr * 3 + sb];
+                    const int parts = g.mc ? 4 : 8;
+                    for (int p = 0; p < parts; ++p) {
+                        int x, w;
+                        uint32_t col;
+                        if (g.mc) {
+                            const int pair = (byte >> (6 - p * 2)) & 0x03;
+                            if (pair == 0) {
                                 continue;
                             }
-                            if (!hitBg || sprBack[s]) {
-                                const bool fg = gfxFg(xx, yy);
-                                if (fg) {
-                                    hitBg = true;
-                                    if (sprBack[s]) {
-                                        continue;
+                            x = ox + (sb * 8 + p * 2) * dx * SCALE;
+                            w = 2 * dx * SCALE;
+                            col = (pair == 1) ? mcCols[0]
+                               : (pair == 2) ? color : mcCols[1];
+                        } else {
+                            if ((byte & (0x80 >> p)) == 0) {
+                                continue;
+                            }
+                            x = ox + (sb * 8 + p) * dx * SCALE;
+                            w = dx * SCALE;
+                            col = color;
+                        }
+                        const int h = dy * SCALE;
+                        for (int yy = y; yy < y + h; ++yy) {
+                            if (yy < 0 || yy >= HEIGHT) {
+                                continue;
+                            }
+                            uint32_t* line = picture + yy * xs;
+                            for (int xx = x; xx < x + w; ++xx) {
+                                if (xx < winX0 || xx >= winX1) {
+                                    continue;
+                                }
+                                if (!hitBg || g.back) {
+                                    const bool fg = gfxFg(xx, yy);
+                                    if (fg) {
+                                        hitBg = true;
+                                        if (g.back) {
+                                            continue;
+                                        }
                                     }
                                 }
+                                line[xx] = col;
                             }
-                            line[xx] = col;
                         }
                     }
                 }
             }
-        }
-        if (hitBg) {
-            collF = static_cast<uint8_t>(collF | (1 << s));
+            if (hitBg) {
+                collF = static_cast<uint8_t>(collF | (1 << s));
+            }
         }
     }
 
-    /* The sprite against sprite collisions, pixel by pixel. */
-    for (int a = 0; a < 8; ++a) {
-        if (!sprOn[a]) {
-            continue;
-        }
-        for (int b = a + 1; b < 8; ++b) {
-            if (!sprOn[b]) {
+    /*
+     * The sprite against sprite collisions, pixel by pixel: only
+     * sprites that are displayed on the same raster lines can touch,
+     * so the segments are compared in sprite coordinates.
+     */
+    for (unsigned a = 0; a < segCount; ++a) {
+        for (unsigned b = a + 1; b < segCount; ++b) {
+            if (segs[a].s == segs[b].s) {
                 continue;
             }
-            const int ox0 = (sprX[a] > sprX[b]) ? sprX[a] : sprX[b];
-            const int ox1 = (sprX[a] + sprW[a] < sprX[b] + sprW[b])
-                ? sprX[a] + sprW[a] : sprX[b] + sprW[b];
-            const int oy0 = (sprY[a] > sprY[b]) ? sprY[a] : sprY[b];
-            const int oy1 = (sprY[a] + sprH[a] < sprY[b] + sprH[b])
-                ? sprY[a] + sprH[a] : sprY[b] + sprH[b];
+            const Seg& ga = segs[a];
+            const Seg& gb = segs[b];
+            const int ox0 = (ga.x > gb.x) ? ga.x : gb.x;
+            const int ox1 = (ga.x + ga.w < gb.x + gb.w)
+                ? ga.x + ga.w : gb.x + gb.w;
+            const int oy0 = (ga.y > gb.y) ? ga.y : gb.y;
+            const int oy1 = (ga.y + ga.h < gb.y + gb.h)
+                ? ga.y + ga.h : gb.y + gb.h;
             if (ox0 >= ox1 || oy0 >= oy1) {
                 continue;
             }
             for (int ry = oy0; ry < oy1; ++ry) {
                 bool done = false;
                 for (int rx = ox0; rx < ox1; ++rx) {
-                    if (opaque(a, rx - sprX[a], ry - sprY[a])
-                            && opaque(b, rx - sprX[b], ry - sprY[b])) {
+                    if (opaque(ga, rx - ga.x, ry - ga.y)
+                            && opaque(gb, rx - gb.x, ry - gb.y)) {
                         collE = static_cast<uint8_t>(
-                            collE | (1 << a) | (1 << b));
+                            collE | (1 << ga.s) | (1 << gb.s));
                         done = true;
                         break;
                     }
@@ -683,16 +766,15 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     vic.collide(collE, collF);
 
     _oldBorder = border;
-    _oldBackground = background;
     _oldBg[0] = bg1;
     _oldBg[1] = bg2;
-    _oldSplitHash = splitHash;
     _oldMode = static_cast<uint8_t>(mode);
     _oldScreenBase = screenBase;
     _oldCharBase = srcBase;
     _oldCsel = csel ? 1 : 0;
     for (int row = 0; row < ROWS; ++row) {
         _oldRowShift[row] = rowShift[row];
+        _oldBgRow[row] = bgRow[row];
     }
     for (int s = 0; s < 8; ++s) {
         for (int k = 0; k < 4; ++k) {

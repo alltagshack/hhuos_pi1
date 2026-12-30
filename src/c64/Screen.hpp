@@ -14,13 +14,15 @@ class Vic;
  * those of the real visible area (384x272 at scale two). Only the
  * cells that changed since the last call are drawn, so a quiet screen
  * costs almost nothing: a cell compares its screen code, its color
- * RAM and the eight source bytes (character set or bitmap), a mode or
- * base switch redraws everything. Raster splits replay per line: the
- * background colors of $D021 and the fine scroll of $D016, and the
- * border of $D016 hides the outermost column when CSEL selects 38
- * columns. On top of the cells the eight sprites go, with their
- * expansion, multicolor, priority against the picture and the
- * collisions in $D01E/$D01F.
+ * RAM, the eight source bytes (character set or bitmap) and the
+ * background of its own row, a mode or base switch redraws
+ * everything. Raster splits and sprite reloads replay in raster
+ * order: one background color and fine scroll per line, and every
+ * time a sprite's Y position comes up it starts again with the
+ * position, size and data pointer of that moment - that is how games
+ * show more than eight sprites. On top of the cells the sprites go,
+ * sprite 0 highest, with their expansion, multicolor, priority
+ * against the picture and the collisions in $D01E/$D01F.
  */
 class Screen {
 public:
@@ -30,7 +32,6 @@ public:
 
     /// Background color of the sample lines 51, 187, 200 and 250.
     const uint8_t* debugBg() const { return _dbgBg; }
-
 
     static const int COLS = 40; ///< text screen cells per row
     static const int ROWS = 25; ///< text screen rows
@@ -50,9 +51,8 @@ private:
     uint8_t _oldColor[COLS * ROWS];
     uint64_t _oldBits[COLS * ROWS]; ///< source bytes of the last draw
     uint8_t _oldBorder;
-    uint8_t _oldBackground;
     uint8_t _oldBg[2];     ///< $D022/$D023 of the last call
-    uint32_t _oldSplitHash; ///< the split colors of the last call
+    uint8_t _oldBgRow[ROWS]; ///< background lines of every row
     uint8_t _oldRowShift[ROWS]; ///< scroll of every row of the last draw
     uint8_t _oldMode;      ///< VIC mode bits of the last call
     uint8_t _oldEcm[3];    ///< background registers while ECM is on
