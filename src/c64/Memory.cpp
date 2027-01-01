@@ -150,14 +150,20 @@ void Memory::write(uint16_t addr, uint8_t value)
         return;
     }
     /*
-     * The sprite data pointers live at $07F8-$07FF of the current
-     * VIC bank. Games that multiplex sprites swap them mid-frame, so
-     * the renderer needs the write with its raster line too.
+     * The sprite data pointers live at screen matrix base + $3F8 of
+     * the current VIC bank (VICE: ((regs[0x18] & 0xf0) << 6) + 0x3f8),
+     * which is $07F8-$07FF only for a matrix at $0400.  Games that
+     * multiplex sprites swap them mid-frame, so the renderer needs the
+     * write with its raster line too.
      */
-    if (_vic != nullptr && (addr & 0x3fff) >= 0x07f8
-            && (addr & 0x3fff) <= 0x07ff) {
-        _vic->noteWrite(static_cast<uint8_t>(0x40 + (addr & 7)),
-            value, _ram[addr]);
+    if (_vic != nullptr) {
+        const uint16_t base = static_cast<uint16_t>(
+            ((_vic->reg(0x18) & 0xf0) << 6) + 0x3f8);
+        const uint16_t off = static_cast<uint16_t>(addr & 0x3fff);
+        if (off >= base && off <= base + 7) {
+            _vic->noteWrite(static_cast<uint8_t>(0x40 + (off - base)),
+                value, _ram[addr]);
+        }
     }
     /* Everything else is RAM, also underneath a mapped ROM. */
     _ram[addr] = value;

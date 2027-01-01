@@ -74,7 +74,7 @@ void Graphics::readPixel(int x, int y, byte& r, byte& g, byte& b)
 
     byte* ptr = reinterpret_cast<byte*>(_lfb + 2 * x + 2 * y * _xres);
 
-    if (x < 0 || x >= _xres || y < 0 || y > _yres * 2) {
+    if (x < 0 || x >= _xres || y < 0 || y >= _yvirt) {
         return;
     }
 
@@ -98,7 +98,7 @@ void Graphics::drawPixel(int x, int y, int col)
 
     y += _yoffset;
 
-    if (x < 0 || x >= _xres || y < 0 || y >= _yres * 2) {
+    if (x < 0 || x >= _xres || y < 0 || y >= _yvirt) {
         return;
     }
 

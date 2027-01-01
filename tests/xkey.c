@@ -52,9 +52,10 @@ int main(int argc, char **argv)
     Window vice, focused;
     int revert;
     char *p;
+    int have_ptr = 0, saved_x = 0, saved_y = 0;
 
     if (argc < 2) {
-        fprintf(stderr, "usage: xkey <chars>\n");
+        fprintf(stderr, "usage: xkey <chars> | xkey --raise\n");
         return 2;
     }
     dpy = XOpenDisplay(NULL);
@@ -77,10 +78,80 @@ int main(int argc, char **argv)
             XFree(t);
         }
     }
+    /*
+     * A fullscreen window (video player) keeps the VICE window below
+     * it: the focus then does not stick and VICE's own screenshot
+     * grabs the foreign pixels above it.  Raise VICE first - in both
+     * modes - so it is the top window at its place.
+     */
     XGetInputFocus(dpy, &focused, &revert);
+    XRaiseWindow(dpy, vice);
     XSetInputFocus(dpy, vice, RevertToParent, CurrentTime);
     XFlush(dpy);
-    usleep(40000);
+    usleep(80000);
+    if (argc >= 2 && strcmp(argv[1], "--raise") == 0) {
+        /* raise and focus only; leave it that way for a screenshot */
+        XCloseDisplay(dpy);
+        return 0;
+    }
+    /*
+     * The window manager follows the pointer: with the pointer sitting
+     * on another window it takes the focus straight back and the fake
+     * keys are lost (the failure looks random, it only depends on
+     * where the mouse last stood).  Park the pointer inside the VICE
+     * window while typing and put it back afterwards.
+     */
+    {
+        Window root = DefaultRootWindow(dpy);
+        Window rtx, child, geom_ret;
+        int rx, ry, wx, wy, gx, gy;
+        unsigned int mask, gw, gh, bw, depth;
+
+        if (XQueryPointer(dpy, root, &rtx, &child, &rx, &ry,
+                          &wx, &wy, &mask)) {
+            saved_x = rx;
+            saved_y = ry;
+            have_ptr = 1;
+        }
+        if (XGetGeometry(dpy, vice, &geom_ret, &gx, &gy,
+                         &gw, &gh, &bw, &depth)) {
+            XWarpPointer(dpy, None, vice, 0, 0, 0, 0,
+                         (int)gw / 2, (int)gh / 2);
+        }
+        XFlush(dpy);
+        usleep(60000);
+    }
+
+    /*
+     * --keysym <name> [ms]: one named key (KP_0, ctrl_r), held for a
+     * longer pulse - a joystick fire button must stay down across a
+     * few matrix scans, a 100 ms character tap is often too short.
+     */
+    if (argc >= 3 && strcmp(argv[1], "--keysym") == 0) {
+        KeySym ks = XStringToKeysym(argv[2]);
+        KeyCode code;
+        unsigned hold = (argc >= 4) ? (unsigned)atoi(argv[3]) : 300;
+        if (ks == NoSymbol || !(code = XKeysymToKeycode(dpy, ks))) {
+            fprintf(stderr, "xkey: no keysym/keycode for '%s'\n", argv[2]);
+            XCloseDisplay(dpy);
+            return 1;
+        }
+        XTestFakeKeyEvent(dpy, code, 1, 0);
+        XFlush(dpy);
+        usleep(hold * 1000);
+        XTestFakeKeyEvent(dpy, code, 0, 0);
+        XFlush(dpy);
+        usleep(40000);
+        if (have_ptr) {
+            XWarpPointer(dpy, None, DefaultRootWindow(dpy), 0, 0, 0, 0,
+                         saved_x, saved_y);
+            XFlush(dpy);
+        }
+        XSetInputFocus(dpy, focused, RevertToParent, CurrentTime);
+        XFlush(dpy);
+        XCloseDisplay(dpy);
+        return 0;
+    }
 
     for (p = argv[1]; *p; p++) {
         char name[8];
@@ -112,6 +183,11 @@ int main(int argc, char **argv)
     }
 
     usleep(40000);
+    if (have_ptr) {
+        XWarpPointer(dpy, None, DefaultRootWindow(dpy), 0, 0, 0, 0,
+                     saved_x, saved_y);
+        XFlush(dpy);
+    }
     XSetInputFocus(dpy, focused, RevertToParent, CurrentTime);
     XFlush(dpy);
     XCloseDisplay(dpy);

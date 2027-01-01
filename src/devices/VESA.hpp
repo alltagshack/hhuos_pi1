@@ -102,15 +102,35 @@ public:
 
     /**
      * Request the framebuffer. The display runs in one mode only:
-     * 800x600x32 with a double height virtual screen for the
-     * bluescreen (scroll space), the size is fixed here.
+     * 800x600x32 with a triple height virtual screen: one region for
+     * the shell console, one for the bluescreen and one for the C64
+     * picture, the size is fixed here.
      */
     void init();
 
-    /// Modify the y offset of the virtual screen (2x height).
+    /// The three regions of the virtual screen (k * _yres rows each).
+    enum REGION { SHELL_REGION, BLUE_REGION, C64_REGION, REGION_COUNT };
+
+    /// Modify the y offset of the virtual screen (page scrolling).
     void offset(int y, bool add = true);
 
+    /**
+     * Show a region on the display - the same mechanism as the
+     * bluescreen uses, one mailbox call and nothing is redrawn.
+     * Without enough virtual screen space this falls back to the
+     * shell region, where the C64 picture lives then as well.
+     */
+    void show(int region);
+
+    /// Base address of a region in the framebuffer (nullptr if no fb).
+    unsigned char* surface(int region);
+
+    /// True if the firmware accepted space for all three regions.
+    bool separated() const { return _yvirt >= REGION_COUNT * _yres; }
+
 private:
+    /// Send the current _yoffset to the firmware.
+    void applyOffset();
     VESA(const VESA&) = delete;
     VESA& operator=(const VESA&) = delete;
 

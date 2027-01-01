@@ -186,7 +186,14 @@ void Screen::cell(uint32_t* fb, int xs, int col, int row, int mode,
 
 void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
 {
-    uint32_t* const fb = reinterpret_cast<uint32_t*>(VESA::me()._lfb);
+    /*
+     * The picture lives in its own region of the virtual screen; the
+     * display flips between shell and C64 with a y offset call, so
+     * both screens stay intact. Without a third region (firmware
+     * clamped the size) the C64 shares the shell screen as before.
+     */
+    uint32_t* const fb = reinterpret_cast<uint32_t*>(
+        VESA::me().surface(VESA::C64_REGION));
     const int xs = VESA::me()._xres;
     const int ys = VESA::me()._yres;
     if (fb == nullptr || xs < WIDTH || ys < HEIGHT) {
@@ -278,9 +285,18 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     for (int s = 0; s < 8; ++s) {
         st[0x27 + s] = vic.reg(0x27 + s);
     }
+    /*
+     * The sprite pointers sit at screen matrix base + $3F8, not at a
+     * fixed $07F8: VICE reads them at ((regs[0x18] & 0xf0) << 6) +
+     * 0x3f8 + num, which only lands on $07F8 for a matrix at $0400.
+     * bubble_bobble keeps its matrix at $5000, so its pointers are at
+     * $53F8 - reading $47F8 there yields unrelated bytes and the
+     * sprites turn into noise.
+     */
+    const uint16_t ptrBase = static_cast<uint16_t>(screenBase | 0x3f8);
     for (int p = 0; p < 8; ++p) {
         st[0x40 + p] = mem.vicRead(
-            static_cast<uint16_t>((bank << 14) | 0x07f8 | p));
+            static_cast<uint16_t>(ptrBase | p));
     }
     uint8_t bg = background;
     uint8_t scrollv = static_cast<uint8_t>(ctrl2 & 0x07);

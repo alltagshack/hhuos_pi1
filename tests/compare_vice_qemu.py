@@ -367,10 +367,17 @@ def run_vice(prg, keys, shots, outdir, port):
             else:
                 png = outdir / "vice" / ("t%03d.png" % int(rel))
                 cmds = ['screenshot "%s"' % str(png.with_suffix("")),
-                        "m d018 d018", "m dd00 dd00", "r"]
+                        "m d018 d018", "m dd00 dd00",
+                        "m d000 d00f", "m d010 d01f", "m d025 d02e",
+                        "m d800 dbff", "r"]
                 print("vice: t+%.0fs screenshot" % rel, flush=True)
             resp = v.batch(cmds)
             if kind == "shot":
+                # the register state at the checkpoint, next to the
+                # picture: sprite positions, modes, colors and the
+                # color RAM decide how a sprite title is drawn
+                (outdir / "vice" /
+                 ("t%03d_regs.txt" % int(rel))).write_text(resp)
                 # batch() already wrote the .bmp - convert it
                 bmp = png.with_suffix(".bmp")
                 if bmp.exists() and shutil.which("ffmpeg"):
@@ -391,7 +398,9 @@ def run_vice(prg, keys, shots, outdir, port):
         # decoder's destination table, the same bytes the QEMU run peeks,
         # plus the screen codes to diff against QEMU's 'c64 screen hex'
         resp = v.batch(["r", "m 0001 0001", "m ac09 ac22", "m 0400 07e7",
-                        "m d018 d018", "m dd00 dd00"])
+                        "m d018 d018", "m dd00 dd00",
+                        "m d000 d00f", "m d010 d01f", "m d025 d02e",
+                        "m d800 dbff"])
         (outdir / "vice" / "state.txt").write_text(resp)
         print("vice: final", " ".join(resp.split())[:160], flush=True)
         for line in resp.splitlines():
@@ -653,6 +662,24 @@ def run_qemu(prg, keys, shots, outdir):
             for line in ser.text(mark).splitlines():
                 if line.strip():
                     print("qemu: %s" % line.strip(), flush=True)
+        # sprite state and color RAM at the same checkpoints as the
+        # VICE monitor dumps - a sprite title shows whether the mode
+        # and color registers are replayed the way the reference does
+        # ($D019/$D01E/$D01F stay out: reading them clears flags)
+        regs = []
+        for addr in ([0xd010, 0xd011, 0xd015, 0xd016, 0xd017, 0xd018,
+                      0xd01b, 0xd01c, 0xd01d, 0xd021, 0xd025, 0xd026]
+                     + list(range(0xd027, 0xd02f))
+                     + list(range(0xd000, 0xd010, 2))):
+            mark = len(ser.buf)
+            ser.send("c64 peek %04x\n" % addr)
+            if not ser.wait_for(r"c64 peek %04x = " % addr, 3.0, mark):
+                regs.append("%04x:timeout" % addr)
+                continue
+            m = re.search(r"= ([0-9a-f]+)", ser.text(mark))
+            regs.append("%04x:%s" % (addr, m.group(1) if m else "?"))
+        (outdir / "qemu" / "vicregs.txt").write_text("\n".join(regs) + "\n")
+        print("qemu: vic regs " + " ".join(regs), flush=True)
         # full RAM twice (raw bytes through ram.ram), the machine keeps
         # running during the dump - bytes that change between the two
         # dumps are live IRQ state and get excluded from the diff

@@ -115,8 +115,12 @@ void C64::keyboard()
      * port B - like on the real machine, where port 1 can therefore
      * read as phantom key presses (the reason the games use port 2).
      */
-    _cia1.joystick(1, Joystick::read(1));
-    _cia1.joystick(2, Joystick::read(2));
+    _cia1.joystick(1, _joyForce[0] >= 0
+                          ? static_cast<uint8_t>(_joyForce[0])
+                          : Joystick::read(1));
+    _cia1.joystick(2, _joyForce[1] >= 0
+                          ? static_cast<uint8_t>(_joyForce[1])
+                          : Joystick::read(2));
 
     /*
      * SHIFT+C= switches the character set on the real machine. Both

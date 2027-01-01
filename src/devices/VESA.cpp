@@ -46,8 +46,9 @@ void VESA::init()
     /*
      * The one and only display mode: 800x600, 32 bits per pixel.
      * The C64 picture (640x400 at scale 2) then sits centered with
-     * the border color on all four sides, and the double height
-     * virtual screen keeps the scroll space for the bluescreen.
+     * the border color on all four sides, and the triple height
+     * virtual screen holds shell, bluescreen and C64 picture as
+     * three regions of their own - switching is a y offset flip.
      */
     const int width = 800;
     const int height = 600;
@@ -68,7 +69,7 @@ void VESA::init()
     GpuMbox::_callBuffer[8] = 8;
     GpuMbox::_callBuffer[9] = 8;
     GpuMbox::_callBuffer[10] = width;
-    GpuMbox::_callBuffer[11] = height * 2; // height x 2 -> scroll space
+    GpuMbox::_callBuffer[11] = height * REGION_COUNT; // one region each
 
     GpuMbox::_callBuffer[12] = GpuMbox::TAG::SETVIRTOFF;
     GpuMbox::_callBuffer[13] = 8;
@@ -140,12 +141,21 @@ void VESA::init()
         _bpp = GpuMbox::_callBuffer[20];
         _lfb = reinterpret_cast<unsigned char*>(
             static_cast<uint32_t>(GpuMbox::_callBuffer[28]));
+        /*
+         * The response of the virtual size tells what the firmware
+         * really gave: with less than three regions the C64 shares
+         * the shell screen (separated() is false then).
+         */
+        _yvirt = GpuMbox::_callBuffer[11];
+        if (_yvirt < _yres) {
+            _yvirt = _yres;
+        }
     }
 
     /*
      * Report the framebuffer state on the serial port: the response of
-     * the virtual size tells whether the double height screen (needed
-     * for the bluescreen) was accepted by the firmware.
+     * the virtual size tells whether the triple height screen (shell,
+     * bluescreen, C64) was accepted by the firmware.
      */
     serialState(answered ? "fb: " : "fb: NO RESPONSE, using defaults: ");
     serialNum(_xres);
@@ -165,20 +175,55 @@ void VESA::init()
 void VESA::offset(int y, bool add)
 {
     if (add) {
+        /* Page scrolling stays inside the shell region. */
         _yoffset += y;
+        if (_yoffset < 0) {
+            _yoffset = 0;
+        }
+        if (_yoffset > _yres) {
+            /* Scrolling to the end gives a fresh black screen. */
+            _yoffset = 0;
+            clear();
+        }
     } else {
+        /* An absolute view: any region the firmware gave us. */
         _yoffset = y;
+        if (_yoffset < 0 || _yoffset + _yres > _yvirt) {
+            _yoffset = 0;
+        }
     }
 
-    if (_yoffset < 0) {
-        _yoffset = 0;
-    }
-    if (_yoffset > _yres) {
-        /* Scrolling to the end gives a fresh black screen. */
-        _yoffset = 0;
-        clear();
-    }
+    applyOffset();
+}
 
+void VESA::show(int region)
+{
+    if (region < 0 || region >= REGION_COUNT
+        || region * _yres + _yres > _yvirt) {
+        /* Not enough virtual screen: the regions share region 0. */
+        region = SHELL_REGION;
+    }
+    if (region * _yres == _yoffset) {
+        return; /* nothing to switch */
+    }
+    _yoffset = region * _yres;
+    applyOffset();
+}
+
+unsigned char* VESA::surface(int region)
+{
+    if (_lfb == nullptr) {
+        return nullptr;
+    }
+    if (region < 0 || region >= REGION_COUNT
+        || region * _yres + _yres > _yvirt) {
+        region = SHELL_REGION;
+    }
+    return _lfb + region * _yres * _xres * (_bpp / 8);
+}
+
+void VESA::applyOffset()
+{
     GpuMbox::_callBuffer[0] = 8 * 4; // length of the message in bytes
     GpuMbox::_callBuffer[1] = GpuMbox::FLAG::REQUEST;
     GpuMbox::_callBuffer[2] = GpuMbox::TAG::SETVIRTOFF;

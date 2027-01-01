@@ -19,6 +19,20 @@ namespace {
 bool inBluescreen = false;
 
 /*
+ * Which screen was visible when the fault came: the return paths put
+ * the display back there - the shell console or the C64 picture.
+ */
+int savedYoffset = 0;
+bool savedDisplay = true;
+
+/// Put the display back to the screen the fault interrupted.
+void restoreView()
+{
+    VESA::me().offset(savedYoffset, false);
+    VESA::me().display(savedDisplay);
+}
+
+/*
  * The bluescreen runs with interrupts disabled and redraws itself in a
  * loop until the user sends a serial command.
  */
@@ -157,7 +171,7 @@ void drawC64()
 
 void drawScreen(unsigned long type, unsigned long code, unsigned long status)
 {
-    /* the second half of the double height virtual screen */
+    /* the middle region of the triple height virtual screen */
     VESA::me().offset(VESA::me()._yres, false);
     VESA::me().setColor(VESA::RGB::white, VESA::RGB::blue);
     VESA::me().clear(VESA::RGB::blue);
@@ -311,6 +325,14 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
         }
     }
     inBluescreen = true;
+    /*
+     * Remember the visible screen (shell or C64 picture) and force the
+     * console on: while the C64 owns the display the drawing would
+     * otherwise stay silent and the bluescreen be invisible.
+     */
+    savedYoffset = VESA::me()._yoffset;
+    savedDisplay = VESA::me().displaying();
+    VESA::me().display(true);
 
     const uint32_t sp = reinterpret_cast<uint32_t>(OS::context);
     mem = sp;
@@ -397,7 +419,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         OS::context[14] -= 4;
                         restoreAlignmentCheck();
                     }
-                    VESA::me().offset(-1 * VESA::me()._yres, false);
+                    restoreView();
                     inBluescreen = false;
                     return true;
                 } else if (ch == 'q') {
@@ -413,7 +435,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         OS::context[14] -= 4;
                         restoreAlignmentCheck();
                     }
-                    VESA::me().offset(-1 * VESA::me()._yres, false);
+                    restoreView();
                     inBluescreen = false;
                     return true;
                 } else if (ch == 'r') {
@@ -432,7 +454,7 @@ extern "C" bool bluescreen(unsigned long type, unsigned long code,
                         OS::context[14] -= 4;
                     }
                     Scheduler::switchover();
-                    VESA::me().offset(-1 * VESA::me()._yres, false);
+                    restoreView();
                     inBluescreen = false;
                     return true;
                 }

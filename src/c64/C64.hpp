@@ -51,6 +51,19 @@ public:
 
     Vic& vic() { return _vic; }
 
+    /**
+     * Force a control port value for the next samples - a test hook
+     * with the same effect as the "joy" monitor command of newer VICE.
+     * The GPIO header has no joystick, so without this a game that
+     * waits for fire would wait forever.  -1 keeps reading the port.
+     */
+    void joystick(int port, int value)
+    {
+        if (port >= 1 && port <= 2) {
+            _joyForce[port - 1] = value;
+        }
+    }
+
     Screen& screen() { return _screen; }
 
     /**
@@ -164,6 +177,7 @@ private:
 
     Memory _mem;
     Vic _vic;
+    int _joyForce[2] = { -1, -1 };  ///< forced control port value or -1
     Cia _cia1; ///< requests the IRQ
     Cia _cia2; ///< requests the NMI and selects the VIC bank
     Cpu6510 _cpu;

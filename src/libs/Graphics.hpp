@@ -63,6 +63,13 @@ public:
     int _yres;
     int _yoffset;
 
+    /**
+     * Height of the whole virtual screen: _yres per region, the
+     * regions are shell, bluescreen and C64 picture. The firmware
+     * may give less than requested, init() stores what was accepted.
+     */
+    int _yvirt;
+
     /// Bits per pixel.
     unsigned int _bpp;
 
@@ -75,6 +82,7 @@ public:
         _xAlign = 0;
         _xres = 800;
         _yres = 600;
+        _yvirt = 600 * 2;
         _bpp = 32;
         _lfb = nullptr;
         _display = true;
@@ -116,6 +124,9 @@ public:
      * port, so nothing is lost.
      */
     void display(bool on) { _display = on; }
+
+    /// Is the console drawing into the framebuffer right now?
+    bool displaying() const { return _display; }
 
     /// Draw a sprite (16, 24 or 32 bit color image).
     void drawSprite(int x, int y, const Sprite& bmp);

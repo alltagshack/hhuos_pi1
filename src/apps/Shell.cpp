@@ -150,6 +150,14 @@ bool Shell::toC64 (char c) {
         if (_tilde) {
             _tilde = false;
             _c64Kbd = false;
+            if (VESA::me().separated()) {
+                /*
+                 * Back to the shell screen, exactly as it was left;
+                 * the C64 keeps rendering into its own hidden region.
+                 */
+                VESA::me().show(VESA::SHELL_REGION);
+                VESA::me().display(true);
+            }
             VESA::me().print("\nkbd: shell ('c64' back to the c64)\n");
         } else {
             _tilde = true;
@@ -245,6 +253,7 @@ bool Shell::tryExecute () {
             "c64 off         stop it and give display and keyboard back\n"
             "c64 regs        registers of the emulated 6510\n"
             "c64 vic         VIC and bank registers of the machine\n"
+            "c64 joy <p> <v> force control port p to v ($00 none, $10 fire)\n"
             "c64 dis fd50    disassemble 16 instructions at a hex address\n"
             "c64 peek 1e2d   one byte of the machine in hex\n"
             "c64 fps         frame rate, work time and IRQ rate of the machine\n"
@@ -279,17 +288,25 @@ bool Shell::tryExecute () {
         if (_c64 == nullptr) {
             _c64 = new C64();
             Scheduler::add(_c64);
-            /* The C64 draws the framebuffer from now on, the console
-             * output stays on the serial port. */
-            VESA::me().display(false);
         }
         /* The keystrokes go to the machine (again). */
         _c64Kbd = true;
+        /*
+         * The message is printed while the shell screen is still
+         * visible, it waits there for the way back with "~~".
+         */
         VESA::me().print(
             "kbd: c64 ('~~' back to the shell)\n"
             "sticky: ctrl+space = CTRL (colors 1-8), ctrl+L = C=,\n"
             "        ctrl+O = SHIFT (graphics characters),\n"
             "        ctrl+6 = RESTORE, arrows and F1-F8 are forwarded\n");
+        /*
+         * The C64 picture has its own region of the virtual screen:
+         * the display switches there like the bluescreen does and the
+         * console goes silent so no text lands on the picture.
+         */
+        VESA::me().display(false);
+        VESA::me().show(VESA::C64_REGION);
 
     } else if (CharTool::equal(_line, "c64 off")) {
         if (_c64 != nullptr) {
@@ -308,9 +325,20 @@ bool Shell::tryExecute () {
             while (Scheduler::exists(id)) {
                 Calls::calling(Calls::ID::YIELD);
             }
-            VESA::me().display(true);
-            VESA::me().clear();
-            VESA::me().setpos(0, 0, 0);
+            if (VESA::me().separated()) {
+                /*
+                 * The shell screen was never touched while the C64
+                 * had its own region: keep it, only the view and the
+                 * console come back.
+                 */
+                VESA::me().show(VESA::SHELL_REGION);
+                VESA::me().display(true);
+            } else {
+                /* The C64 shared the shell screen: start over. */
+                VESA::me().display(true);
+                VESA::me().clear();
+                VESA::me().setpos(0, 0, 0);
+            }
         }
 
     } else if (CharTool::equal(_line, "c64 regs")) {
@@ -470,6 +498,37 @@ bool Shell::tryExecute () {
                 VESA::me().print("\n");
             } else {
                 VESA::me().print("usage: c64 poke <addr> <hexval>\n");
+            }
+        }
+
+    } else if (CharTool::startsWith(_line, "c64 joy ")) {
+        /*
+         * Force a control port value, the way newer VICE does it with
+         * its "joy" monitor command: the GPIO header has no joystick,
+         * so a game that waits for fire would wait forever.  The value
+         * is active high like the GPIO read: $00 is "nothing pressed",
+         * $10 is fire on port 1 or 2.
+         */
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            char* args = &(_line[8]);
+            char* sep = args;
+            while (*sep != '\0' && *sep != ' ') {
+                ++sep;
+            }
+            if (*sep == ' ') {
+                *sep = '\0';
+                const int port = static_cast<int>(hexTo16(args));
+                const int value = static_cast<int>(hexTo16(sep + 1) & 0xff);
+                _c64->joystick(port, value);
+                VESA::me().print("c64 joy ");
+                VESA::me().print(port);
+                VESA::me().print(" = ");
+                VESA::me().print(value, 16, true);
+                VESA::me().print("\n");
+            } else {
+                VESA::me().print("usage: c64 joy <port> <hexval>\n");
             }
         }
 
