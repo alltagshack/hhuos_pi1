@@ -18,23 +18,26 @@ ramfsaddr=0x100000
 # 0x1C000000, which matches this split on a 512 MB board.
 gpu_mem=64
 
-# The kernel configures GPIO14/15 and the PL011 UART itself and requests
-# the 3 MHz UART clock through the mailbox, so the firmware should not
-# take over the serial console.
-enable_uart=0
-
-# Alternative to the mailbox clock request: let the firmware set the
-# UART clock. The kernel's 115200 baud divisor assumes 3 MHz.
-#init_uart_clock=3000000
+# The UART clock decides the baud rate: the kernel's 115200 divisor is
+# computed for 3 MHz (UART0::CONFIG::CLOCK).  QEMU ignores the baud rate,
+# real hardware does not - without a guaranteed 3 MHz clock the serial
+# console stays silent on the Pi while everything works under QEMU.
+# enable_uart=1 pins the clock, init_uart_clock sets it explicitly, so
+# the kernel's own mailbox request becomes a bonus instead of a
+# requirement.
+enable_uart=1
+init_uart_clock=3000000
 
 # Short firmware output.
 boot_delay=0
 disable_splash=1
 
-# Framebuffer for the C64 video output (requested by the kernel via the
-# mailbox later). These are optional defaults.
-#framebuffer_width=640
-#framebuffer_height=480
-#framebuffer_depth=32
-#framebuffer_ignore_alpha=1
-#hdmi_force_hotplug=1
+# Framebuffer for the C64 video output. The kernel asks the firmware for
+# 800x600 with a triple height virtual screen (shell, bluescreen, C64)
+# over the mailbox; these defaults make the firmware allocate that size
+# up front and keep HDMI alive even when EDID detection fails.
+framebuffer_width=800
+framebuffer_height=600
+framebuffer_depth=32
+framebuffer_ignore_alpha=1
+hdmi_force_hotplug=1

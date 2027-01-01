@@ -59,6 +59,13 @@ _reset:
     /* Use the boot stack from .bss. */
     ldr     sp, =boot_stack_top
 
+    /*
+     * Stage 1 of the boot LED: the vector table, .bss and the stack
+     * are ready.  The blink codes are documented in devices/ActLed.hpp.
+     */
+    mov     r0, #1
+    bl      actLedPulse
+
     /* Run the C++ global constructors (.init_array). */
     ldr     r4, =__init_array_start
     ldr     r5, =__init_array_end
