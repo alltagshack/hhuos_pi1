@@ -8,9 +8,11 @@
  * exactly like the CPU does, so both work from one description of the
  * 256 opcodes instead of two that could drift apart.
  *
- * The addressing modes are the ones of the emulator: the unused
- * opcodes are implied NOPs with two cycles, the KERNAL and BASIC
- * never execute them.
+ * The addressing modes are the ones of the emulator: the
+ * undocumented opcodes that real programs execute (LAX, SAX, SLO,
+ * RLA, SRE, RRA, DCP, ISC, the immediate combinations and the
+ * operand swallowing NOPs) carry their real mode and cycle count,
+ * the few nobody uses stay implied NOPs with two cycles.
  */
 
 enum : uint8_t {

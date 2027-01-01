@@ -50,7 +50,12 @@ public:
 
 private:
     /// The port pins the board pulls up when the 6510 lets them float.
-    static const uint8_t PULLUPS = 0x2f;
+    /*
+     * Pull-ups on the 6510 port: VICE (c64mem.c mem_pla_config_changed)
+     * passes pullup = 0x17 - LORAM, HIRAM, CHAREN and the cassette sense
+     * line are pulled high; the other input pins have none.
+     */
+    static const uint8_t PULLUPS = 0x17;
 
     uint8_t portValue() const;
     bool ioVisible() const;
@@ -61,6 +66,9 @@ private:
     uint8_t _color[1024];
     uint8_t _ddr;  ///< 6510 data direction register ($00).
     uint8_t _port; ///< 6510 port data ($01).
+    uint8_t _dataOut; ///< Levels last driven on the port pins (VICE
+                      ///< pport.data_out: an input keeps the level its
+                      ///< output driver left behind).
     Cia* _cia1;
     Cia* _cia2;
     Vic* _vic;

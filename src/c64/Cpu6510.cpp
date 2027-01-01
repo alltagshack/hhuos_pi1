@@ -369,8 +369,18 @@ unsigned Cpu6510::step()
         break;
 
     /* --- read modify write --------------------------------------- */
+    /*
+     * A real 6502 writes the value it just read back to memory
+     * before storing the modified one (the famous "dummy write").
+     * Plain RAM does not care, but write sensitive I/O does: the
+     * games ack their raster interrupt with DEC $D019, whose first
+     * write carries the flag bit and clears it.  Only storing the
+     * result leaves the flag set, the IRQ re-fires after RTI and
+     * the machine storms with a frozen main thread.
+     */
     case 0x06: case 0x0e: case 0x16: case 0x1e: { /* ASL */
         uint8_t v = rd(addr);
+        wr(addr, v);
         asl(v);
         wr(addr, v);
         break;
@@ -380,6 +390,7 @@ unsigned Cpu6510::step()
         break;
     case 0x26: case 0x2e: case 0x36: case 0x3e: { /* ROL */
         uint8_t v = rd(addr);
+        wr(addr, v);
         rol(v);
         wr(addr, v);
         break;
@@ -389,6 +400,7 @@ unsigned Cpu6510::step()
         break;
     case 0x46: case 0x4e: case 0x56: case 0x5e: { /* LSR */
         uint8_t v = rd(addr);
+        wr(addr, v);
         lsr(v);
         wr(addr, v);
         break;
@@ -398,6 +410,7 @@ unsigned Cpu6510::step()
         break;
     case 0x66: case 0x6e: case 0x76: case 0x7e: { /* ROR */
         uint8_t v = rd(addr);
+        wr(addr, v);
         ror(v);
         wr(addr, v);
         break;
@@ -406,13 +419,17 @@ unsigned Cpu6510::step()
         ror(_a);
         break;
     case 0xe6: case 0xee: case 0xf6: case 0xfe: { /* INC */
-        const uint8_t v = static_cast<uint8_t>(rd(addr) + 1);
+        const uint8_t o = rd(addr);
+        wr(addr, o);
+        const uint8_t v = static_cast<uint8_t>(o + 1);
         nz(v);
         wr(addr, v);
         break;
     }
     case 0xc6: case 0xce: case 0xd6: case 0xde: { /* DEC */
-        const uint8_t v = static_cast<uint8_t>(rd(addr) - 1);
+        const uint8_t o = rd(addr);
+        wr(addr, o);
+        const uint8_t v = static_cast<uint8_t>(o - 1);
         nz(v);
         wr(addr, v);
         break;
@@ -480,8 +497,111 @@ unsigned Cpu6510::step()
         break;
     }
 
+    /* --- undocumented opcodes that real programs use ------------- *
+     * Loaders and cracktros depend on these; executing them as
+     * NOPs leaves the operand bytes in the instruction stream and
+     * desynchronises the decoder, which stalls such loaders.       */
+    case 0x03: case 0x07: case 0x0f: case 0x13:
+    case 0x17: case 0x1b: case 0x1f: { /* SLO: ASL then ORA */
+        uint8_t v = rd(addr);
+        wr(addr, v);
+        asl(v);
+        wr(addr, v);
+        _a = static_cast<uint8_t>(_a | v);
+        nz(_a);
+        break;
+    }
+    case 0x23: case 0x27: case 0x2f: case 0x33:
+    case 0x37: case 0x3b: case 0x3f: { /* RLA: ROL then AND */
+        uint8_t v = rd(addr);
+        wr(addr, v);
+        rol(v);
+        wr(addr, v);
+        _a = static_cast<uint8_t>(_a & v);
+        nz(_a);
+        break;
+    }
+    case 0x43: case 0x47: case 0x4f: case 0x53:
+    case 0x57: case 0x5b: case 0x5f: { /* SRE: LSR then EOR */
+        uint8_t v = rd(addr);
+        wr(addr, v);
+        lsr(v);
+        wr(addr, v);
+        _a = static_cast<uint8_t>(_a ^ v);
+        nz(_a);
+        break;
+    }
+    case 0x63: case 0x67: case 0x6f: case 0x73:
+    case 0x77: case 0x7b: case 0x7f: { /* RRA: ROR then ADC */
+        uint8_t v = rd(addr);
+        wr(addr, v);
+        ror(v);
+        wr(addr, v);
+        adc(v); /* the rotated bit 0 is the carry in */
+        break;
+    }
+    case 0xc3: case 0xc7: case 0xcf: case 0xd3:
+    case 0xd7: case 0xdb: case 0xdf: { /* DCP: DEC then CMP */
+        const uint8_t o = rd(addr);
+        wr(addr, o);
+        const uint8_t v = static_cast<uint8_t>(o - 1);
+        wr(addr, v);
+        cmp(_a, v); /* the compare sets the flags last */
+        break;
+    }
+    case 0xe3: case 0xe7: case 0xef: case 0xf3:
+    case 0xf7: case 0xfb: case 0xff: { /* ISC: INC then SBC */
+        const uint8_t o = rd(addr);
+        wr(addr, o);
+        const uint8_t v = static_cast<uint8_t>(o + 1);
+        wr(addr, v);
+        sbc(v);
+        break;
+    }
+    case 0xa3: case 0xa7: case 0xaf:
+    case 0xb3: case 0xb7: case 0xbf: /* LAX: LDA and LDX */
+        _a = rd(addr);
+        _x = _a;
+        nz(_a);
+        pagePenalty();
+        break;
+    case 0x83: case 0x87: case 0x8f: case 0x97: /* SAX: STA of A & X */
+        wr(addr, static_cast<uint8_t>(_a & _x));
+        break;
+    case 0x0b: case 0x2b: /* ANC */
+        _a = static_cast<uint8_t>(_a & rd(addr));
+        nz(_a);
+        setFlag(C, (_a & 0x80) != 0);
+        break;
+    case 0x4b: /* ALR: AND then LSR */
+        _a = static_cast<uint8_t>(_a & rd(addr));
+        lsr(_a);
+        break;
+    case 0x6b: { /* ARR: AND then ROR through C, with the 6502 quirks */
+        const uint8_t v = static_cast<uint8_t>(_a & rd(addr));
+        const uint8_t r = static_cast<uint8_t>(
+            (v >> 1) | ((_p & C) ? 0x80 : 0));
+        _a = r;
+        nz(_a);
+        setFlag(C, (r & 0x40) != 0);
+        setFlag(V, (((r >> 6) ^ (r >> 5)) & 1) != 0);
+        break;
+    }
+    case 0xcb: { /* SBX: X = (A & X) - # */
+        const int t = static_cast<int>(_a & _x) - rd(addr);
+        _x = static_cast<uint8_t>(t);
+        nz(_x);
+        setFlag(C, t >= 0);
+        break;
+    }
+    case 0xeb: /* SBC #, the unofficial twin of $E9 */
+        sbc(rd(addr));
+        break;
+
     default:
-        /* Unused opcode: behave like a two cycle NOP. */
+        /* Unused opcode: behave like a two cycle NOP. The operand
+         * bytes of the multi byte NOPs are already consumed by
+         * ea(), which works from the mode in OPS. */
         break;
     }
 

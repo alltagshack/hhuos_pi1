@@ -46,7 +46,7 @@ private:
     /// A first '~' was seen while the C64 has the keyboard.
     bool _tilde;
 
-    void clean ();
+    void clean (int end = -1);
 
 public:
     Shell ();

@@ -25,8 +25,8 @@ const uint8_t* const CHARGEN = _binary_roms_chargen_bin_start;
 } // namespace
 
 Memory::Memory()
-    : _ddr(0x00), _port(0x00), _cia1(nullptr), _cia2(nullptr), _vic(nullptr),
-      _sidPhase(0), _sidLfsr(0xace1)
+    : _ddr(0x00), _port(0x00), _dataOut(0x00), _cia1(nullptr), _cia2(nullptr),
+      _vic(nullptr), _sidPhase(0), _sidLfsr(0xace1)
 {
     for (unsigned i = 0; i < sizeof(_sid); ++i) {
         _sid[i] = 0;
@@ -59,8 +59,23 @@ void Memory::setDevices(Cia* cia1, Cia* cia2, Vic* vic)
 
 uint8_t Memory::portValue() const
 {
-    /* A pin with direction 0 is an input and reads the pull-up. */
-    return static_cast<uint8_t>((_port & _ddr) | (PULLUPS & ~_ddr));
+    /*
+     * VICE (c64pla.c c64pla_config_changed) computes the pin levels as
+     *   data_read = (data | ~dir) & (data_out | pullup)
+     * with pullup = 0x17: an output reads its latch, an input reads the
+     * level it last drove (pin capacitance) or the pull-up where one
+     * exists.  The cassette sense pull-up therefore makes bit 4 read 1
+     * ($01 = $35 with dir = $2f), which is what the cracktro's helper
+     * stores at $2e.  Bit 5 reads 0 as input (cassette motor line, no
+     * datasette attached - VICE clears it unconditionally on input).
+     * tape_sense and caps_sense are 0/1 with no peripherals attached,
+     * so VICE's extra clears for those never fire.
+     */
+    uint8_t v = static_cast<uint8_t>((_port | ~_ddr) & (_dataOut | PULLUPS));
+    if ((_ddr & 0x20) == 0) {
+        v = static_cast<uint8_t>(v & 0xdf);
+    }
+    return v;
 }
 
 bool Memory::ioVisible() const
@@ -92,7 +107,14 @@ uint8_t Memory::read(uint16_t addr)
         return _ram[addr];
     }
     if (addr < 0xc000) {
-        return (portValue() & 0x01) ? BASIC[addr - 0xa000] : _ram[addr];
+        /*
+         * VICE (c64meminit.c) maps BASIC at the configs 3 and 7: LORAM
+         * and HIRAM must both be set. Checking LORAM alone keeps the ROM
+         * mapped at $A000 while code like the cracktro's decoder runs
+         * with RAM there ($01 = $35) and reads its table at $AC09.
+         */
+        return ((portValue() & 0x03) == 0x03) ? BASIC[addr - 0xa000]
+                                               : _ram[addr];
     }
     if (addr < 0xd000) {
         return _ram[addr];
@@ -114,10 +136,12 @@ void Memory::write(uint16_t addr, uint8_t value)
     /* The 6510 port decides how the PLA maps the ROMs and the I/O. */
     if (addr == 0x0000) {
         _ddr = value;
+        _dataOut = static_cast<uint8_t>((_dataOut & ~_ddr) | (_port & _ddr));
         return;
     }
     if (addr == 0x0001) {
         _port = value;
+        _dataOut = static_cast<uint8_t>((_dataOut & ~_ddr) | (_port & _ddr));
         return;
     }
 
@@ -142,10 +166,18 @@ void Memory::write(uint16_t addr, uint8_t value)
 uint8_t Memory::vicRead(uint16_t addr)
 {
     /*
-     * The character ROM answers on the VIC bus as soon as A13 and A12
-     * are set, so it is visible at $1000-$1FFF of every 16 KiB bank.
+     * The VIC sees the character ROM when the fetch address matches
+     * the chargen window.  VICE programs this as mask/value
+     * (c64mem.c: vicii_set_chargen_addr_options(0x7000, 0x1000)),
+     * i.e. only $1000-$1FFF (bank 0) and $9000-$9FFF (bank 2) map to
+     * the ROM; $5000-$5FFF (bank 1) and $D000-$DFFF (bank 3) stay in
+     * RAM.  Screen matrix, character and sprite fetches all go through
+     * this test, and because the matrix is $0400-aligned and at most
+     * 1000 bytes long (and a sprite fetch 64 bytes), no fetch can
+     * straddle a window boundary - deciding per byte is therefore
+     * identical to VICE's decision on the fetch base address.
      */
-    if ((addr & 0x3000) == 0x1000) {
+    if ((addr & 0x7000) == 0x1000) {
         return CHARGEN[addr & 0x0fff];
     }
     return _ram[addr];

@@ -24,19 +24,28 @@
 #include "devices/Revision.hpp"
 #include "devices/Joystick.hpp"
 
-void Shell::clean () {
+void Shell::clean (int end) {
     /*
-     * The executed line ends at the first '\0' (the cut of main()).
-     * Everything the input thread appended behind it - finished or
-     * partial lines - stays in the buffer and becomes the next line.
+     * The executed line ends at the position main() cut it. A handler
+     * may cut _line a second time while parsing (c64 dump separates
+     * its two arguments with a NUL), so scanning for the first '\0'
+     * here would take the handler's cut for the line end: the tail of
+     * the command ("10000") would become the next line and everything
+     * typed afterwards would land behind that NUL, invisible to
+     * main(). Callers without a position (addChar, buffer overflow)
+     * scan as before - their buffer holds no handler cuts.
+     * Everything the input thread appended behind the line - finished
+     * or partial - stays in the buffer and becomes the next line.
      * The move has to be atomic against addChar(): interrupts off
      * keeps the input thread from being scheduled in between.
      */
     CriticalSection critical;
 
-    int end = 0;
-    while (end < _count && _line[end] != '\0') {
-        ++end;
+    if (end < 0) {
+        end = 0;
+        while (end < _count && _line[end] != '\0') {
+            ++end;
+        }
     }
     if (end >= _count) {
         /* No executed line in the buffer: the line was too long. */
@@ -88,7 +97,7 @@ void Shell::main () {
         if (end >= 0) {
             _line[end] = '\0';
             tryExecute();
-            clean();
+            clean(end);
         } else {
             /*
              * Idle: give the CPU back. Without this yield the loop
@@ -428,6 +437,42 @@ bool Shell::tryExecute () {
             VESA::me().print("\n");
         }
 
+    } else if (CharTool::startsWith(_line, "c64 poke ")) {
+        /*
+         * Write through Memory::write, the very path the 6510 uses,
+         * so the PLA decides where the byte lands.  For a register
+         * that a game sets in a loop this shows whether the write
+         * reaches the chip at all.
+         */
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            char* args = &(_line[9]);
+            char* sep = args;
+            while (*sep != '\0' && *sep != ' ') {
+                ++sep;
+            }
+            if (*sep == ' ') {
+                *sep = '\0';
+                const uint16_t addr = hexTo16(args);
+                const uint8_t value =
+                    static_cast<uint8_t>(hexTo16(sep + 1) & 0xff);
+                Memory& ram = _c64->memory();
+                ram.write(addr, value);
+                const uint8_t back = (addr >= 0xd000 && addr < 0xe000)
+                    ? ram.ioRead(addr) : ram.ram(addr);
+                VESA::me().print("c64 poke ");
+                VESA::me().print(addr, 16, true);
+                VESA::me().print(" = ");
+                VESA::me().print(value, 16, true);
+                VESA::me().print(", reads ");
+                VESA::me().print(back, 16, true);
+                VESA::me().print("\n");
+            } else {
+                VESA::me().print("usage: c64 poke <addr> <hexval>\n");
+            }
+        }
+
     } else if (CharTool::equal(_line, "c64 fps")) {
         if (_c64 == nullptr) {
             VESA::me().print("no c64 running\n");
@@ -461,6 +506,80 @@ bool Shell::tryExecute () {
             VESA::me().print("no c64 running\n");
         } else {
             _c64->screenDumpHex();
+        }
+
+    } else if (CharTool::startsWith(_line, "c64 dump ")) {
+        if (_c64 == nullptr) {
+            VESA::me().print("no c64 running\n");
+        } else {
+            /*
+             * Raw RAM as one hex dump, for a comparison against another
+             * machine: 'peek' costs a serial round trip per byte, far
+             * too slow for a whole address space.  The bytes are read
+             * through ram.ram(), independent of the PLA, so the dump
+             * is the same on machines with different port settings.
+             */
+            char* args = &(_line[9]);
+            char* sep = args;
+            while (*sep != '\0' && *sep != ' ') {
+                ++sep;
+            }
+            if (*sep == ' ') {
+                *sep = '\0';
+                const uint16_t start = hexTo16(args);
+                /*
+                 * The length is accumulated wider than 16 bits so that
+                 * 'c64 dump 0000 10000' can request the whole address
+                 * space - a 16-bit 0xffff would stop one byte short.
+                 */
+                unsigned len = 0;
+                for (const char* p = sep + 1; *p != '\0'; ++p) {
+                    const char c = *p;
+                    unsigned d;
+                    if (c >= '0' && c <= '9') {
+                        d = static_cast<unsigned>(c - '0');
+                    } else if (c >= 'a' && c <= 'f') {
+                        d = static_cast<unsigned>(c - 'a' + 10);
+                    } else if (c >= 'A' && c <= 'F') {
+                        d = static_cast<unsigned>(c - 'A' + 10);
+                    } else {
+                        break;
+                    }
+                    len = (len << 4) | d;
+                }
+                Memory& ram = _c64->memory();
+                for (unsigned i = 0; i < len; ++i) {
+                    const uint16_t a = static_cast<uint16_t>(start + i);
+                    if ((i & 0x0f) == 0) {
+                        VESA::me().print("dump ");
+                        VESA::me().print(a, 16, true);
+                        VESA::me().print(":");
+                    }
+                    const uint8_t v = ram.ram(a);
+                    VESA::me().print(" ");
+                    if (v < 0x10) {
+                        VESA::me().print("0");
+                    }
+                    VESA::me().print(v, 16, true);
+                    if ((i & 0x0f) == 0x0f) {
+                        VESA::me().print("\n");
+                    }
+                    /*
+                     * A YIELD per line is 4096 round trips for a full
+                     * dump and misses the harness timeout; every fourth
+                     * line keeps the shell responsive enough.
+                     */
+                    if ((i & 0x3f) == 0x3f) {
+                        Calls::calling(Calls::ID::YIELD);
+                    }
+                }
+                if ((len & 0x0f) != 0) {
+                    VESA::me().print("\n");
+                }
+                VESA::me().print("dump done\n");
+            } else {
+                VESA::me().print("usage: c64 dump <addr> <len>\n");
+            }
         }
 
     } else if (CharTool::equal(_line, "ramdisk")) {

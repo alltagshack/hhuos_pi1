@@ -68,6 +68,10 @@ uint8_t Vic::read(uint8_t reg)
         return static_cast<uint8_t>(_reg[0x16] | 0xc0);
     case 0x19:
         return static_cast<uint8_t>(_irqLatch | 0x70 | (irq() ? 0x80 : 0));
+    case 0x18:
+        /* Bit 0 is not decoded, but it reads back as one (VICE:
+         * vicii-mem.c "return vicii.regs[addr] | 0x1"). */
+        return static_cast<uint8_t>(_reg[0x18] | 0x01);
     case 0x1a:
         return static_cast<uint8_t>(_irqEnable | 0xf0);
     case 0x1e: {
@@ -88,6 +92,10 @@ uint8_t Vic::read(uint8_t reg)
          */
         if (reg >= 0x20 && reg <= 0x2e) {
             return static_cast<uint8_t>(_reg[reg] | 0xf0);
+        }
+        /* $D031-$D03F are unused and read as $FF (VICE: vicii-mem.c). */
+        if (reg >= 0x31) {
+            return 0xff;
         }
         return (reg < 0x40) ? _reg[reg] : 0;
     }
