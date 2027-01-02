@@ -15,7 +15,6 @@
 #include "devices/PIT.hpp"
 #include "devices/UART0.hpp"
 #include "devices/VESA.hpp"
-#include "devices/ActLed.hpp"
 
 #include "libs/CharTool.hpp"
 
@@ -30,9 +29,6 @@ extern "C" void kernel_main() {
     // set a serial interface (we use it as keyboard replacement)
     OS::serial = &(UART0::me());
     OS::serial->write("booting ...\n");
-    /* Stage 2: the UART is up.  A silent console from here on is a
-     * clock/baud problem, not a kernel that never started. */
-    actLedPulse(2);
 
     CPU::me().disable_int();
         // create a free map of (interrupt) service routines
@@ -78,10 +74,6 @@ extern "C" void kernel_main() {
         .print("build " __DATE__ " " __TIME__ "\n")
         .print((OS::mm->unused())/(1024*1014), 10)
         .print("M BYTES FREE\n");
-
-    /* Stage 3: the framebuffer request was answered and the welcome
-     * text is on the screen - everything the boot needs works. */
-    actLedPulse(3);
 
     /*
      * Discard everything that arrived while the kernel was booting.

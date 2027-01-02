@@ -5,23 +5,24 @@
  * rev 2 board) for hardware bring-up.
  *
  * QEMU ignores the baud rate, real hardware does not, so a black serial
- * console on the Pi does not say whether the kernel runs at all.  The
- * blink count splits the boot into three observable stages:
+ * console on the Pi does not say whether the kernel runs at all.  A
+ * single long pulse right after the vector table, .bss and the stack
+ * are ready answers that question without reading a console:
  *
- *   1  vector table, .bss and the stack are ready (startup.S)
- *   2  the UART is configured and has printed "booting ..." (main.cpp)
- *   3  the framebuffer request answered and the welcome text is drawn
+ *   a ~1.5 s change of the LED  the kernel started
+ *   nothing at all              the firmware never started kernel.img
  *
- * Nothing at all means the firmware never started the kernel image; a
- * single blink means the kernel stops before or inside the UART setup;
- * two blinks with a silent console point at the clock/baud rate.
+ * The pulse is deliberately long: 250 ms was too short to be noticed
+ * reliably by eye.  Later stages (UART up, framebuffer answered) are
+ * reported on the serial console instead, which is readable as soon as
+ * the clock is right.
  */
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/// Pulse the ACT LED `count` times: 250 ms on, 150 ms between pulses.
-void actLedPulse(unsigned count);
+/// Pulse the ACT LED once for `ms` milliseconds.
+void actLedPulse(unsigned ms);
 
 #ifdef __cplusplus
 }

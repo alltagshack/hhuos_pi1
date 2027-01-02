@@ -8,26 +8,37 @@
 namespace {
 
 /*
- * The usual C64 colors (Pepto). RGB_24 matches the BGR pixel order of
- * the framebuffer, so the value can be stored as it is.
+ * The VIC-II colours VICE 3.9 renders with.  Its built-in palette is
+ * computed from YUV measurements at runtime (vicii-color.c,
+ * TOBIAS_COLORS) and matches none of the shipped .vpl files, so these
+ * values were read back from VICE's own output: one screenshot per
+ * $D020 value, taking the 16 entry palette out of the 4 bpp BMP.  The
+ * six colours that also show up in the bubble_bobble reference frame
+ * match exactly, which cross-checks the extraction.
+ *
+ * This replaces the old Pepto table: with Pepto every non black/white
+ * pixel of the reference screenshots was off by 6..117 per channel.
+ *
+ * RGB_24 matches the BGR pixel order of the framebuffer, so the value
+ * can be stored as it is.
  */
 const uint32_t PALETTE[16] = {
     RGB_24(0x00, 0x00, 0x00), /* 0 black        */
     RGB_24(0xff, 0xff, 0xff), /* 1 white        */
-    RGB_24(0x68, 0x37, 0x2b), /* 2 red          */
-    RGB_24(0x70, 0xa4, 0xb2), /* 3 cyan         */
-    RGB_24(0x6f, 0x3d, 0x86), /* 4 purple       */
-    RGB_24(0x58, 0x8d, 0x43), /* 5 green        */
-    RGB_24(0x35, 0x28, 0x79), /* 6 blue         */
-    RGB_24(0xb8, 0xc7, 0x6f), /* 7 yellow       */
-    RGB_24(0x6f, 0x4f, 0x25), /* 8 orange       */
-    RGB_24(0x43, 0x39, 0x00), /* 9 brown        */
-    RGB_24(0x9a, 0x67, 0x59), /* 10 light red   */
-    RGB_24(0x44, 0x44, 0x44), /* 11 dark gray   */
-    RGB_24(0x6c, 0x6c, 0x6c), /* 12 gray        */
-    RGB_24(0x9a, 0xd2, 0x84), /* 13 light green */
-    RGB_24(0x6c, 0x5e, 0xb5), /* 14 light blue  */
-    RGB_24(0x95, 0x95, 0x95)  /* 15 light gray  */
+    RGB_24(0xaf, 0x3c, 0x58), /* 2 red          */
+    RGB_24(0x7e, 0xf3, 0xd6), /* 3 cyan         */
+    RGB_24(0xaa, 0x40, 0xf5), /* 4 purple       */
+    RGB_24(0x62, 0xd5, 0x32), /* 5 green        */
+    RGB_24(0x2c, 0x3d, 0xec), /* 6 blue         */
+    RGB_24(0xff, 0xff, 0x46), /* 7 yellow       */
+    RGB_24(0xb7, 0x63, 0x1e), /* 8 orange       */
+    RGB_24(0x77, 0x53, 0x00), /* 9 brown        */
+    RGB_24(0xee, 0x7b, 0x95), /* 10 light red   */
+    RGB_24(0x62, 0x62, 0x62), /* 11 dark gray   */
+    RGB_24(0x94, 0x94, 0x94), /* 12 gray        */
+    RGB_24(0xb7, 0xff, 0x86), /* 13 light green */
+    RGB_24(0x73, 0x85, 0xff), /* 14 light blue  */
+    RGB_24(0xcd, 0xcd, 0xcd)  /* 15 light gray  */
 };
 
 /* The four VIC modes: text and bitmap, each hires or multicolor. */
@@ -432,7 +443,11 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
                 continue;
             }
             int px0 = (g.x - 24) * SCALE;
-            int py0 = (g.y - 51) * SCALE;
+            /* Picture row 0 is screen row 0; VICE puts a sprite whose Y
+             * register is N on row N-50 (measured: Y=$60 landed on row
+             * 46, X=$80 on column 104), so the origin of the sprite is
+             * one line lower than the display window's. */
+            int py0 = (g.y - 50) * SCALE;
             int px1 = px0 + g.w * SCALE;
             int py1 = py0 + g.h * SCALE;
             if (px0 < 0) { px0 = 0; }
@@ -679,7 +694,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             const int dx = g.w / 24;
             const int dy = g.h / 21;
             const int ox = (g.x - 24) * SCALE;
-            const int oy = (g.y - 51) * SCALE;
+            const int oy = (g.y - 50) * SCALE;
             const uint32_t color = PALETTE[g.col];
             bool hitBg = false;
             for (int sr = 0; sr < 21; ++sr) {

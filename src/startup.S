@@ -61,9 +61,10 @@ _reset:
 
     /*
      * Stage 1 of the boot LED: the vector table, .bss and the stack
-     * are ready.  The blink codes are documented in devices/ActLed.hpp.
+     * are ready.  The pulse is deliberately long (1.5 s) so it can be
+     * seen by eye.  See devices/ActLed.hpp.
      */
-    mov     r0, #1
+    ldr     r0, =1500
     bl      actLedPulse
 
     /* Run the C++ global constructors (.init_array). */
