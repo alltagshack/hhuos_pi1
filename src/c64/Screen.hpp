@@ -54,12 +54,12 @@ private:
     uint8_t _oldBg[2];     ///< $D022/$D023 of the last call
     uint8_t _oldBgRow[ROWS]; ///< background lines of every row
     uint8_t _oldRowShift[ROWS]; ///< scroll of every row of the last draw
-    uint8_t _oldMode;      ///< VIC mode bits of the last call
+    uint8_t _oldRowMode[ROWS];   ///< hires/multicolor text/bitmap per row
     uint8_t _oldEcm[3];    ///< background registers while ECM is on
-    uint16_t _oldScreenBase; ///< screen base of the last call
-    uint16_t _oldCharBase;   ///< character set/bitmap base of the last call
-    uint16_t _oldSprBox[8][4]; ///< sprite rectangles of the last draw
     uint8_t _oldCsel;      ///< 38/40 column state of the last call
+    uint16_t _oldRowScreenBase[ROWS]; ///< screen matrix base per row
+    uint16_t _oldRowSrcBase[ROWS];    ///< character/bitmap base per row
+    uint16_t _oldSprBox[8][4]; ///< sprite rectangles of the last draw
     bool _valid;
     uint8_t _dbgBg[4];       ///< sample lines of the last draw
 };

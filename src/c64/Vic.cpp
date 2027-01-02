@@ -13,7 +13,7 @@ bool loggedReg(uint8_t reg)
     return reg <= 0x10 || reg == 0x15 || reg == 0x17
         || (reg >= 0x1b && reg <= 0x1d)
         || (reg >= 0x27 && reg <= 0x2e)
-        || reg == 0x16 || reg == 0x20 || reg == 0x21
+        || reg == 0x16 || reg == 0x18 || reg == 0x20 || reg == 0x21
         || reg >= 0x40;
 }
 

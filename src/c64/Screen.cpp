@@ -62,8 +62,7 @@ const uint8_t NO_ECM = 0xff; ///< no extended background color mode
 } // namespace
 
 Screen::Screen()
-    : _oldBorder(0), _oldMode(0xff),
-      _oldScreenBase(0), _oldCharBase(0), _oldCsel(0xff), _valid(false)
+    : _oldBorder(0), _oldCsel(0xff), _valid(false)
 {
     for (unsigned i = 0; i < sizeof(_oldChar); ++i) {
         _oldChar[i] = 0;
@@ -81,6 +80,11 @@ Screen::Screen()
     }
     for (unsigned i = 0; i < sizeof(_oldRowShift); ++i) {
         _oldRowShift[i] = 0;
+    }
+    for (int row = 0; row < ROWS; ++row) {
+        _oldRowScreenBase[row] = 0;
+        _oldRowSrcBase[row] = 0;
+        _oldRowMode[row] = 0xff;
     }
     for (unsigned s = 0; s < 8; ++s) {
         for (unsigned k = 0; k < 4; ++k) {
@@ -221,10 +225,6 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     const uint8_t ctrl2 = vic.reg(0x16);
     const bool bmm = (ctrl1 & 0x20) != 0;
     const bool ecm = (ctrl1 & 0x40) != 0;
-    const bool mcm = (ctrl2 & 0x10) != 0;
-    const int mode = bmm ? (mcm ? MODE_BM_MULTI : MODE_BM_HIRES)
-                         : (mcm ? MODE_TX_MULTI : MODE_TX_HIRES);
-    const bool useEcm = ecm && !bmm && !mcm;
 
     const uint8_t border = vic.border();
     const uint8_t background = vic.background();
@@ -237,35 +237,24 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
      * bitmap sits at bit 3 of $D018 instead of the character set.
      */
     const uint8_t bank = static_cast<uint8_t>(~cia2PortA & 0x03);
-    const uint8_t video = vic.reg(0x18);
+    /* The current release of $D018 for the sprite pointer fetch below;
+     * the per-line values come from the split log during the replay. */
     const uint16_t screenBase = static_cast<uint16_t>(
-        (bank << 14) | (((video >> 4) & 0x0f) << 10));
-    const uint16_t charBase = static_cast<uint16_t>(
-        (bank << 14) | (((video >> 1) & 0x07) << 11));
-    const uint16_t bitmapBase = static_cast<uint16_t>(
-        (bank << 14) | ((video & 0x08) ? 0x2000 : 0x0000));
-
-    /*
-     * The bases belong into the cell comparison: a switched character
-     * set (SHIFT+C=) or another bank changes every glyph without a
-     * single screen code changing - without this the cells would be
-     * kept and the switch stays invisible on the screen.
-     */
-    const uint16_t srcBase = bmm ? bitmapBase : charBase;
-    const bool base = screenBase != _oldScreenBase
-                   || srcBase != _oldCharBase;
+        (bank << 14) | (((vic.reg(0x18) >> 4) & 0x0f) << 10));
 
     /*
      * Replay the register log of the frame in raster order, starting
      * at the line the frame began at (the log wraps at 311). Every
-     * line gets the background color and fine scroll of that moment,
-     * and whenever a sprite's Y position comes up that sprite starts
-     * again with the position, size and data pointer of that moment -
-     * that is how a game shows more than eight sprites by reloading
-     * them in raster interrupts (multiplexing).
+     * line gets the background color, fine scroll and $D018 base of
+     * that moment, and whenever a sprite's Y position comes up that
+     * sprite starts again with the position, size and data pointer of
+     * that moment - that is how a game shows more than eight sprites
+     * by reloading them in raster interrupts (multiplexing).
      */
     uint8_t bgLine[VIC_LINES];
     uint8_t scrollLine[VIC_LINES];
+    uint8_t videoLine[VIC_LINES];
+    uint8_t ctrl2Line[VIC_LINES];
     struct Seg {
         uint8_t s;     ///< sprite 0..7
         uint16_t x;    ///< sprite X, 0..511
@@ -290,6 +279,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     }
     st[0x15] = vic.reg(0x15);
     st[0x17] = vic.reg(0x17);
+    st[0x18] = vic.reg(0x18);
     st[0x1b] = vic.reg(0x1b);
     st[0x1c] = vic.reg(0x1c);
     st[0x1d] = vic.reg(0x1d);
@@ -310,7 +300,8 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             static_cast<uint16_t>(ptrBase | p));
     }
     uint8_t bg = background;
-    uint8_t scrollv = static_cast<uint8_t>(ctrl2 & 0x07);
+    uint8_t ctrl2v = ctrl2;
+    uint8_t scrollv = static_cast<uint8_t>(ctrl2v & 0x07);
     const unsigned splits = vic.splitCount();
     const Vic::Split* split = vic.splits();
     for (unsigned i = splits; i-- > 0;) {
@@ -318,7 +309,8 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
         if (reg == 0x21) {
             bg = static_cast<uint8_t>(split[i].old & 0x0f);
         } else if (reg == 0x16) {
-            scrollv = static_cast<uint8_t>(split[i].old & 0x07);
+            ctrl2v = split[i].old;
+            scrollv = static_cast<uint8_t>(ctrl2v & 0x07);
         } else if (reg != 0x20 && reg < 0x48) {
             st[reg] = split[i].old;
         }
@@ -342,7 +334,8 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             if (reg == 0x21) {
                 bg = static_cast<uint8_t>(split[wi].value & 0x0f);
             } else if (reg == 0x16) {
-                scrollv = static_cast<uint8_t>(split[wi].value & 0x07);
+                ctrl2v = split[wi].value;
+                scrollv = static_cast<uint8_t>(ctrl2v & 0x07);
             } else if (reg != 0x20 && reg < 0x48) {
                 st[reg] = split[wi].value;
             }
@@ -350,6 +343,8 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
         }
         bgLine[line] = bg;
         scrollLine[line] = scrollv;
+        videoLine[line] = st[0x18];
+        ctrl2Line[line] = ctrl2v;
         for (int s = 0; s < 8; ++s) {
             if (((st[0x15] >> s) & 1) == 0 || line < activeUntil[s]
                     || st[s * 2 + 1] != line || segCount >= SEGS) {
@@ -393,6 +388,49 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
         }
         rowShift[row] = h;
     }
+    /*
+     * $D018 can change inside a frame as well: tower_toppler shows the
+     * HUD rows from $7000 and switches to the score table at $7400 at
+     * raster line 80. Remember the bases at the first line of every
+     * character row - the VIC latches the screen code for a row there,
+     * so a switch inside a row (line 80 is in row 3) does not affect
+     * the glyphs already being fetched for that row.
+     */
+    uint16_t rowScreenBase[ROWS];
+    uint16_t rowSrcBase[ROWS];
+    uint8_t rowMode[ROWS];
+    bool useEcmRow[ROWS];
+    bool base = false;
+    bool modeDiff = false;
+    for (int row = 0; row < ROWS; ++row) {
+        const unsigned line = SCREEN_TOP + row * 8;
+        const uint8_t video = videoLine[line];
+        rowScreenBase[row] = static_cast<uint16_t>(
+            (bank << 14) | (((video >> 4) & 0x0f) << 10));
+        const uint16_t charBase = static_cast<uint16_t>(
+            (bank << 14) | (((video >> 1) & 0x07) << 11));
+        const uint16_t bitmapBase = static_cast<uint16_t>(
+            (bank << 14) | ((video & 0x08) ? 0x2000 : 0x0000));
+        rowSrcBase[row] = bmm ? bitmapBase : charBase;
+        if (rowScreenBase[row] != _oldRowScreenBase[row]
+                || rowSrcBase[row] != _oldRowSrcBase[row]) {
+            base = true;
+        }
+        /*
+         * $D016 bit 4 (MCM) can be switched per raster line as well:
+         * jumpman_jr draws its level in multicolor bitmap mode but
+         * sets the status rows to hires bitmap so the two screen
+         * nibbles become foreground and background of the text.
+         */
+        const bool mcmRow = (ctrl2Line[line] & 0x10) != 0;
+        rowMode[row] = static_cast<uint8_t>(
+            bmm ? (mcmRow ? MODE_BM_MULTI : MODE_BM_HIRES)
+                : (mcmRow ? MODE_TX_MULTI : MODE_TX_HIRES));
+        useEcmRow[row] = ecm && !bmm && !mcmRow;
+        if (rowMode[row] != _oldRowMode[row]) {
+            modeDiff = true;
+        }
+    }
     _dbgBg[0] = bgLine[SCREEN_TOP];
     _dbgBg[1] = bgLine[187];
     _dbgBg[2] = bgLine[200];
@@ -402,7 +440,7 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     const bool csel = (ctrl2 & 0x08) != 0;
     const bool all = !_valid || border != _oldBorder
                              || bg1 != _oldBg[0] || bg2 != _oldBg[1]
-                             || mode != _oldMode
+                             || modeDiff
                              || (csel ? 1 : 0) != _oldCsel
                              || vic.reg(0x02) != _oldEcm[0]
                              || vic.reg(0x03) != _oldEcm[1]
@@ -496,24 +534,28 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
         for (int col = 0; col < COLS; ++col) {
             const int i = row * COLS + col;
             const uint8_t ch = mem.vicRead(
-                static_cast<uint16_t>(screenBase + i));
+                static_cast<uint16_t>(rowScreenBase[row] + i));
             const uint8_t fg = static_cast<uint8_t>(mem.color(i) & 0x0f);
 
             /*
              * The eight source bytes: the bitmap at the screen
              * position in the bitmap modes, the character set in the
              * text modes (in ECM the index drops the two background
-             * bits). They are part of the comparison, a changed
-             * character set redraws the cell even without a new screen
-             * code.
+             * bits). $D018 is taken per character row from the split
+             * log: tower_toppler's HUD comes from $7000 on the top
+             * rows and the score table from $7400 below line 80. A
+             * mid-row base switch does not change a row already being
+             * fetched, because the screen code is latched per row.
+             * They are part of the comparison, a changed character
+             * set redraws the cell even without a new screen code.
              */
             uint16_t src;
             if (bmm) {
-                src = static_cast<uint16_t>(srcBase + i * 8);
+                src = static_cast<uint16_t>(rowSrcBase[row] + i * 8);
             } else {
-                const uint8_t idx = useEcm
+                const uint8_t idx = useEcmRow[row]
                     ? static_cast<uint8_t>(ch & 0x3f) : ch;
-                src = static_cast<uint16_t>(srcBase + idx * 8);
+                src = static_cast<uint16_t>(rowSrcBase[row] + idx * 8);
             }
             uint8_t bits[8];
             uint64_t sig = 0;
@@ -542,11 +584,11 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
                     && sig == _oldBits[i]) {
                 continue;
             }
-            const uint8_t bg = useEcm
+            const uint8_t bg = useEcmRow[row]
                 ? static_cast<uint8_t>(vic.reg(2 + (ch >> 6)) & 0x0f)
                 : NO_ECM;
-            cell(picture, xs, col, row, mode, ch, fg, bg, bgLine, scrollLine,
-                 bg1, bg2, bits);
+            cell(picture, xs, col, row, rowMode[row], ch, fg, bg,
+                 bgLine, scrollLine, bg1, bg2, bits);
             _oldChar[i] = ch;
             _oldColor[i] = fg;
             _oldBits[i] = sig;
@@ -656,21 +698,22 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
             fgRow = row;
             const int i = row * COLS + col;
             const uint8_t ch = mem.vicRead(
-                static_cast<uint16_t>(screenBase + i));
+                static_cast<uint16_t>(rowScreenBase[row] + i));
             fgColor = mem.color(i);
             uint16_t src;
             if (bmm) {
-                src = static_cast<uint16_t>(srcBase + i * 8);
+                src = static_cast<uint16_t>(rowSrcBase[row] + i * 8);
             } else {
-                const uint8_t idx = useEcm
+                const uint8_t idx = useEcmRow[row]
                     ? static_cast<uint8_t>(ch & 0x3f) : ch;
-                src = static_cast<uint16_t>(srcBase + idx * 8);
+                src = static_cast<uint16_t>(rowSrcBase[row] + idx * 8);
             }
             for (int r = 0; r < 8; ++r) {
                 fgBits[r] = mem.vicRead(static_cast<uint16_t>(src + r));
             }
         }
-        if (mode == MODE_BM_MULTI || (mode == MODE_TX_MULTI && (fgColor & 0x08))) {
+        if (rowMode[row] == MODE_BM_MULTI
+                || (rowMode[row] == MODE_TX_MULTI && (fgColor & 0x08))) {
             return ((fgBits[cy] >> (6 - ((cx >> 1) << 1))) & 0x03) != 0;
         }
         return (fgBits[cy] & (0x80 >> cx)) != 0;
@@ -799,13 +842,13 @@ void Screen::render(Memory& mem, Vic& vic, uint8_t cia2PortA)
     _oldBorder = border;
     _oldBg[0] = bg1;
     _oldBg[1] = bg2;
-    _oldMode = static_cast<uint8_t>(mode);
-    _oldScreenBase = screenBase;
-    _oldCharBase = srcBase;
     _oldCsel = csel ? 1 : 0;
     for (int row = 0; row < ROWS; ++row) {
         _oldRowShift[row] = rowShift[row];
         _oldBgRow[row] = bgRow[row];
+        _oldRowScreenBase[row] = rowScreenBase[row];
+        _oldRowSrcBase[row] = rowSrcBase[row];
+        _oldRowMode[row] = rowMode[row];
     }
     for (int s = 0; s < 8; ++s) {
         for (int k = 0; k < 4; ++k) {

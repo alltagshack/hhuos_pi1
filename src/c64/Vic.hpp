@@ -43,11 +43,12 @@ public:
     struct Split {
         uint16_t line;  ///< raster line of the write
         uint8_t reg;    ///< $20 border, $21 background, $16 control,
-                        ///< $00-$10 sprite registers, $40+ sprite pointer
+                        ///< $18 screen/char base, $00-$10 sprite
+                        ///< registers, $40+ sprite pointer
         uint8_t value;  ///< value written
         uint8_t old;    ///< value before the write
     };
-    static const unsigned SPLITS = 96;
+    static const unsigned SPLITS = 128;
     const Split* splits() const { return _splits; }
     unsigned splitCount() const { return _splitCount; }
     /// Start the next frame's log at the current raster line.

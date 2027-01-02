@@ -37,7 +37,7 @@ The project combines three code bases:
   thread's own stack (stack-pointer based context switch).
 - Emulate a C64 as a normal thread in the same address space.
 - Video output to the Pi framebuffer (HDMI/composite); serial console
-  for keyboard input and the monitor.
+  and a USB HID keyboard (directly on the DWC2 root port) as input.
 - PRG files in `sdcard/ramdisk.bin` (loaded by the firmware):
   `ramdisk` lists them, `load <file.prg>` copies one into the memory
   of the running machine.
@@ -86,6 +86,7 @@ src/
     GpuMbox              VideoCore mailbox
     Gpio                 GPIO (BCM2835 pull up/down sequence)
     UART0, Serial        PL011 on GPIO14/15 as keyboard replacement
+    UsbKeyboard          minimal DWC2 host + USB boot-protocol HID keyboard
     VESA.hpp/.cpp        text console on the framebuffer (cursor, colors)
     Clocks/Temperature/Revision/Power   mailbox based services
 ```
@@ -171,10 +172,15 @@ host with the cross toolchain.
 - A **window** shows the framebuffer: everything the shell prints
   (mirrored line by line to the serial console), the cursor, which is
   drawn with `drawString()` and is *not* mirrored, and the screen of
-  the emulated C64 while the machine runs.
-- The **serial console** lands on the terminal and carries a mirror of
-  every line printed with `VESA::print()`, so `help`, `ps`, `mem`,
-  ... can be used directly there. Leave the session with Ctrl-C.
+  the emulated C64 while the machine runs. A QEMU USB keyboard is
+  attached directly to the DWC2 port (`-device usb-kbd,port=1`); the
+  kernel enumerates it and feeds its keys into the same input path as
+  the serial console. With the focus in the **`bcm2835-fb`** tab the
+  shell and the C64 can be controlled directly there.
+- The **`serial0`** tab carries a mirror of every line printed with
+  `VESA::print()` and still accepts typed input, so `help`, `ps`, `mem`,
+  ... work there as before. Switch tabs with a click or Ctrl+Alt+1
+  (framebuffer) / Ctrl+Alt+3 (serial).
 
 For a headless run (over ssh, in a script) drop the window:
 
@@ -242,8 +248,8 @@ joy               raw states of the two joystick GPIO ports
 ```
 
 While the emulated C64 runs it takes the display and the keyboard.
-Every character typed on the serial console (Return and Backspace
-included) goes through `Shell::toC64` into the key queue of the
+Every character typed on the serial console or the USB keyboard
+(Return and Backspace included) goes through `Shell::toC64` into the key queue of the
 machine, where the frame loop presses it into the CIA1 keyboard matrix
 for two frames and releases it for one, so the KERNAL's scans in the
 system interrupt (about 60 per second, the matrix is stable between

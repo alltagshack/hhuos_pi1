@@ -1,5 +1,6 @@
 #include "OS.hpp"
 #include "devices/Serial.hpp"
+#include "devices/UsbKeyboard.hpp"
 #include "devices/VESA.hpp"
 #include "exceptions/Calls.hpp"
 #include "libs/Font.hpp"
@@ -45,23 +46,14 @@ void Interact::main() {
     int x, y, fg, bg;                   // *
     Font font;
 
-    for (;;) {
+    UsbKeyboard* usb = UsbKeyboard::me();
+    usb->init();
 
-        if (OS::systime > (now+25)) {       // * cursor
-            now = OS::systime;              // *
-            ticks = (ticks+1)%50;           // *
-        }
-
-        OS::serial->loadOutputFifo();
-
-        /*
-         * Drain the fifo in one go: with the frame wait of the
-         * machine yielding, this thread is visited again within a
-         * few microseconds, but a burst of input must not sit in the
-         * 16 byte fifo of the UART meanwhile.
-         */
-        while (OS::serial->readReady()) {
-            unsigned char ch = OS::serial->read();
+    /*
+     * Every input character, no matter if it comes from UART0 or the
+     * USB keyboard, goes through the same state machine below.
+     */
+    auto handleChar = [&](unsigned char ch) {
             if (ch == '\r') {
                 ch = '\n'; // makes shell working on raspbootcom input!!!
             }
@@ -146,6 +138,34 @@ void Interact::main() {
 
             // escape sequence done
             if (_cnt==-1) _cnt=0;
+    };
+
+    for (;;) {
+
+        if (OS::systime > (now+25)) {       // * cursor
+            now = OS::systime;              // *
+            ticks = (ticks+1)%50;           // *
+        }
+
+        OS::serial->loadOutputFifo();
+
+        /*
+         * Drain the fifo in one go: with the frame wait of the
+         * machine yielding, this thread is visited again within a
+         * few microseconds, but a burst of input must not sit in the
+         * 16 byte fifo of the UART meanwhile.
+         */
+        while (OS::serial->readReady()) {
+            handleChar(OS::serial->read());
+        }
+
+        /*
+         * Poll the USB HID keyboard and feed its characters through
+         * the same path as the serial console.
+         */
+        usb->poll();
+        while (usb->readReady()) {
+            handleChar(usb->read());
         }
 
         // * blink cursor improvement -------------------------------

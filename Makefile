@@ -49,16 +49,30 @@ TARGET    := sdcard/kernel.img
 #
 # The window shows the framebuffer: the shell text (mirrored to the
 # serial port), the cursor and the screen of the emulated C64, which
-# are not mirrored. The serial console stays on the terminal because
-# the kernel mirrors every screen line to it.
+# are not mirrored. A USB keyboard (-device usb-kbd,port=1, attached
+# directly to the DWC2 port without QEMU's automatic USB hub) is
+# driven by the kernel's small DWC2/HID driver, so the shell and the
+# C64 can be controlled with the focus in the "bcm2835-fb" tab. The
+# serial console is still a tab of its own ("serial0" next to
+# "bcm2835-fb") and keeps working as before.
 #
 # Headless (e.g. over ssh):   make qemu QEMUDISPLAY=none
+# keeps the serial console on stdio and prints every screen line.
 QEMU       ?= qemu-system-arm
 QEMUDISPLAY ?= gtk
+ifeq ($(QEMUDISPLAY),gtk)
+QEMUDISPLAYOPT := gtk,show-tabs=on
+QEMUSERIAL     := vc
+else
+QEMUDISPLAYOPT := $(QEMUDISPLAY)
+QEMUSERIAL     := stdio
+endif
 # The loader device takes the role of the firmware for the ramdisk:
 # config.txt (ramfsfile/ramfsaddr) loads it the same way on the real
 # Pi, QEMU has no firmware that reads config.txt.
-QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAY) -serial stdio \
+QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAYOPT) \
+	-monitor none -serial $(QEMUSERIAL) \
+	-device usb-kbd,port=1 \
 	-device loader,file=sdcard/ramdisk.bin,addr=0x100000,force-raw=on
 
 .PHONY: all clean qemu test e2e
