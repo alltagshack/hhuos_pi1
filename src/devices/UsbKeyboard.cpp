@@ -1,6 +1,7 @@
 #include "UsbKeyboard.hpp"
 
 #include "OS.hpp"
+#include "devices/GpuMbox.hpp"
 #include "devices/Peripherals.hpp"
 #include "devices/PIT.hpp"
 #include "devices/Serial.hpp"
@@ -15,11 +16,33 @@ namespace {
 
 constexpr uint32_t USB_BASE = Peripherals::ADDR::BASE + 0x980000;
 
+/*
+ * The DWC2 DMA master sees the BCM2835 system bus, not the ARM physical
+ * address space: RAM is mapped at 0x40000000 on that bus (the device
+ * tree's dma-ranges: child 0x40000000 -> parent 0x00000000). QEMU maps
+ * the same RAM at both addresses, so the offset works there as well.
+ */
+constexpr uint32_t USB_DMA_BUS_OFFSET = 0x40000000;
+constexpr uint32_t MAX_CONFIG_DESC = 256;
+
 enum Reg : uint32_t {
+    GOTGCTL   = 0x000,
+    GOTGINT   = 0x004,
     GAHBCFG   = 0x008,
     GUSBCFG   = 0x00C,
+    GRSTCTL   = 0x010,
+    GINTSTS   = 0x014,
     GINTMSK   = 0x018,
+    GRXFSIZ   = 0x024,
+    GNPTXFSIZ = 0x028,
+    GSNPSID   = 0x040,
+    GHWCFG2   = 0x048,
+    GHWCFG3   = 0x04C,
+    GHWCFG4   = 0x050,
+    HPTXFSIZ  = 0x100,
     HCFG      = 0x400,
+    HFIR      = 0x404,
+    HFNUM     = 0x408,
     HAINTMSK  = 0x418,
     HPRT0     = 0x440,
     HCCHAR0   = 0x500,
@@ -27,11 +50,34 @@ enum Reg : uint32_t {
     HCINT0    = 0x508,
     HCINTMSK0 = 0x50C,
     HCTSIZ0   = 0x510,
-    HCDMA0    = 0x514
+    HCDMA0    = 0x514,
+    PCGCTL    = 0xE00
 };
 
 constexpr uint32_t GUSBCFG_FORCE_HOST = 1u << 29;
 constexpr uint32_t GUSBCFG_FORCE_DEV  = 1u << 30;
+constexpr uint32_t GUSBCFG_TOUTCAL_MASK = 0x7u;
+constexpr uint32_t GUSBCFG_PHYSEL     = 1u << 6;
+constexpr uint32_t GUSBCFG_ULPI_UTMI_SEL = 1u << 4;
+constexpr uint32_t GUSBCFG_PHYIF16    = 1u << 3;
+constexpr uint32_t GUSBCFG_DDRSEL     = 1u << 2;
+constexpr uint32_t GUSBCFG_HNPCAP     = 1u << 9;
+constexpr uint32_t GUSBCFG_SRPCAP     = 1u << 8;
+constexpr uint32_t GUSBCFG_ULPI_EXT_VBUS_DRV = 1u << 20;
+constexpr uint32_t GUSBCFG_TERM_SEL_DL_PULSE = 1u << 22;
+
+constexpr uint32_t GRSTCTL_CSFTRST = 1u << 0;
+constexpr uint32_t GRSTCTL_FRMCNTRRST = 1u << 2;
+constexpr uint32_t GRSTCTL_RXFLSH  = 1u << 4;
+constexpr uint32_t GRSTCTL_TXFLSH  = 1u << 5;
+constexpr uint32_t GRSTCTL_TXFNUM_ALL = 0x10u << 6;
+constexpr uint32_t GRSTCTL_AHBIDLE = 1u << 31;
+
+constexpr uint32_t GINTSTS_CURMODE_HOST = 1u << 0;
+
+constexpr uint32_t GAHBCFG_DMA_EN  = 1u << 5;
+constexpr uint32_t GAHBCFG_WAIT_AXI_WRITES = 1u << 4; /* BCM2835 */
+constexpr uint32_t GAHBCFG_MAX_AXI_BURST_MASK = 3u << 1; /* BCM2835 */
 
 constexpr uint32_t HCFG_CLKSEL_MASK   = 0x3u;
 constexpr uint32_t HCFG_CLKSEL_48MHZ  = 0x1u;
@@ -42,14 +88,28 @@ constexpr uint32_t HPRT0_PWR        = 1u << 12;
 constexpr uint32_t HPRT0_RST        = 1u << 8;
 constexpr uint32_t HPRT0_ENA        = 1u << 2;
 constexpr uint32_t HPRT0_CONNSTS    = 1u << 0;
+constexpr uint32_t HPRT0_DEFAULT_MASK =
+      (1u << 1)  /* CONNDET */
+    | (1u << 2)  /* ENA */
+    | (1u << 3)  /* ENACHG */
+    | (1u << 5); /* OVRCURRCHG */
 
 constexpr uint32_t HCCHAR_CHENA     = 1u << 31;
 constexpr uint32_t HCCHAR_CHDIS     = 1u << 30;
+constexpr uint32_t HCCHAR_ODDFRM    = 1u << 29;
 constexpr uint32_t HCCHAR_DEVADDR_SHIFT = 22;
+constexpr uint32_t HCCHAR_MULTICNT_SHIFT = 20;
 constexpr uint32_t HCCHAR_EPTYPE_SHIFT  = 18;
+constexpr uint32_t HCCHAR_LSPDDEV   = 1u << 17;
 constexpr uint32_t HCCHAR_EPDIR     = 1u << 15;
 constexpr uint32_t HCCHAR_EPNUM_SHIFT   = 11;
 constexpr uint32_t HCCHAR_MPS_MASK  = 0x7FFu;
+
+constexpr uint32_t HCSPLT_SPLTENA   = 1u << 31;
+constexpr uint32_t HCSPLT_COMPSPLT  = 1u << 16;
+constexpr uint32_t HCSPLT_XACTPOS_ALL = 3u << 14;
+constexpr uint32_t HCSPLT_HUBADDR_SHIFT = 7;
+constexpr uint32_t HCSPLT_PRTADDR_MASK  = 0x7Fu;
 
 constexpr uint32_t EPTYPE_CONTROL   = 0;
 constexpr uint32_t EPTYPE_INTERRUPT = 3;
@@ -59,7 +119,6 @@ constexpr uint32_t HCINT_CHHLTD     = 1u << 1;
 constexpr uint32_t HCINT_ERRORS     =
       (1u << 2)  /* AHBERR */
     | (1u << 3)  /* STALL */
-    | (1u << 6)  /* NYET */
     | (1u << 7)  /* XACTERR */
     | (1u << 8)  /* BBLERR */
     | (1u << 9)  /* FRMOVRUN */
@@ -68,8 +127,24 @@ constexpr uint32_t HCINT_ERRORS     =
     | (1u << 12) /* XCS_XACT */
     | (1u << 13) /* FRM_LIST_ROLL */;
 
+constexpr uint32_t HCINT_NAK         = 1u << 4;
+constexpr uint32_t HCINT_ACK         = 1u << 5;
+constexpr uint32_t HCINT_NYET        = 1u << 6;
+
 constexpr uint32_t HCTSIZ_PKTCNT_ONE = 1u << 19;
-constexpr uint32_t HCTSIZ_XFER_MASK = 0x7FFFFu;
+constexpr uint32_t HCTSIZ_XFER_MASK  = 0x7FFFFu;
+
+/* USB hub class requests and port status bits (USB 2.0 chapter 11). */
+constexpr uint8_t HUB_PORT_RESET         = 4;
+constexpr uint8_t HUB_PORT_POWER         = 8;
+constexpr uint8_t HUB_PORT_C_CONNECTION  = 16;
+constexpr uint8_t HUB_PORT_C_ENABLE      = 17;
+constexpr uint8_t HUB_PORT_C_RESET       = 20;
+
+constexpr uint16_t HUB_STAT_CONNECTION   = 1u << 0;
+constexpr uint16_t HUB_STAT_ENABLE       = 1u << 1;
+constexpr uint16_t HUB_STAT_LOW_SPEED    = 1u << 9;
+constexpr uint16_t HUB_STAT_HIGH_SPEED   = 1u << 10;
 
 inline uint32_t usbRead(Reg reg)
 {
@@ -81,7 +156,76 @@ inline void usbWrite(Reg reg, uint32_t value)
     Peripherals::write32(USB_BASE + reg, value);
 }
 
-/* Number of USB HID usage codes that can be translated to a character. */
+/* Mailbox property calls for the BCM2835 USB HCD power domain. */
+bool mailboxCall(uint32_t timeoutMs)
+{
+    using namespace GpuMbox;
+
+    /* Discard stale responses from earlier mailbox users (e.g. UART). */
+    for (int i = 0; i < 16
+            && (Peripherals::read32(ADDR::STATUS) & FLAG::EMPTY) == 0; ++i) {
+        (void)Peripherals::read32(ADDR::READ);
+    }
+
+    unsigned int start = PIT::me()->counter();
+    while (Peripherals::read32(ADDR::STATUS) & FLAG::FULL) {
+        if (PIT::me()->counter() - start >= 1000000) {
+            return false;
+        }
+    }
+
+    const uint32_t reqBuffer =
+        (reinterpret_cast<uint32_t>(_callBuffer) & ~0xFu)
+        | (CHANNEL::PROP & 0xFu);
+    Peripherals::write32(ADDR::WRITE, reqBuffer);
+
+    start = PIT::me()->counter();
+    while (PIT::me()->counter() - start < timeoutMs * 1000u) {
+        if ((Peripherals::read32(ADDR::STATUS) & FLAG::EMPTY) != 0) {
+            continue;
+        }
+        const uint32_t reply = Peripherals::read32(ADDR::READ);
+        if (reply == reqBuffer) {
+            return _callBuffer[1] == FLAG::RESPONSE;
+        }
+    }
+    return false;
+}
+
+uint32_t queryUsbPowerState(bool& ok)
+{
+    GpuMbox::_callBuffer[0] = 8 * 4;
+    GpuMbox::_callBuffer[1] = GpuMbox::FLAG::REQUEST;
+    GpuMbox::_callBuffer[2] = 0x00020001; /* GET_POWER_STATE */
+    GpuMbox::_callBuffer[3] = 8;
+    GpuMbox::_callBuffer[4] = 8;
+    GpuMbox::_callBuffer[5] = 3; /* DEVICE_ID_USB_HCD */
+    GpuMbox::_callBuffer[6] = 0xDEADBEEF;
+    GpuMbox::_callBuffer[7] = GpuMbox::TAG::LAST;
+    ok = mailboxCall(1000);
+    return GpuMbox::_callBuffer[6];
+}
+
+uint32_t setUsbPowerState(uint32_t state, bool& ok)
+{
+    GpuMbox::_callBuffer[0] = 8 * 4;
+    GpuMbox::_callBuffer[1] = GpuMbox::FLAG::REQUEST;
+    GpuMbox::_callBuffer[2] = GpuMbox::TAG::SETPOWER;
+    GpuMbox::_callBuffer[3] = 8;
+    GpuMbox::_callBuffer[4] = 8;
+    GpuMbox::_callBuffer[5] = 3; /* DEVICE_ID_USB_HCD */
+    GpuMbox::_callBuffer[6] = state;
+    GpuMbox::_callBuffer[7] = GpuMbox::TAG::LAST;
+    ok = mailboxCall(1000);
+    return GpuMbox::_callBuffer[6];
+}
+
+bool powerStateIsOn(uint32_t state)
+{
+    return (state & 1u) != 0 && (state & 2u) == 0;
+}
+
+/* USB HID usage codes that can be translated to a character. */
 struct CharBinding {
     uint8_t code;
     char plain;
@@ -109,102 +253,278 @@ bool UsbKeyboard::init()
         return _ready;
     }
     _initialized = true;
+    _info = Info();
+    _info.initialized = true;
 
     /*
-     * Basic host configuration. The QEMU model starts in host mode and
-     * does not need most of the clock/FIFO setup of the real hardware,
-     * but forcing host mode and selecting the 48 MHz PHY clock are the
-     * standard first steps for DWC2 as well.
+     * Power on the USB HCD power domain before touching the PHY.
+     * Without this the controller registers are accessible on a Pi1
+     * but the PHY does not run and host channels never complete.
      */
-    usbWrite(GAHBCFG, 0);
+    _info.powerBefore = queryUsbPowerState(_info.powerQueryBeforeOk);
+    _info.usbPowerOk = _info.powerQueryBeforeOk
+        && powerStateIsOn(_info.powerBefore);
+    for (int attempt = 0; attempt < 3 && !_info.usbPowerOk; ++attempt) {
+        _info.powerSetResult = setUsbPowerState(3, _info.powerCallOk);
+        if (_info.powerCallOk && powerStateIsOn(_info.powerSetResult)) {
+            _info.usbPowerOk = true;
+            break;
+        }
+        _info.powerAfter = queryUsbPowerState(_info.powerQueryAfterOk);
+        if (_info.powerQueryAfterOk
+                && powerStateIsOn(_info.powerAfter)) {
+            _info.usbPowerOk = true;
+            break;
+        }
+        PIT::me()->delay(50);
+    }
+
+    /* Disable global interrupts while the core is configured. */
+    uint32_t ahbcfg = usbRead(GAHBCFG);
+    usbWrite(GAHBCFG, ahbcfg & ~1u);
+
+    uint32_t gusbcfg = usbRead(GUSBCFG);
+    gusbcfg &= ~(GUSBCFG_ULPI_EXT_VBUS_DRV | GUSBCFG_TERM_SEL_DL_PULSE);
+    usbWrite(GUSBCFG, gusbcfg);
+
+    /* Core soft reset; wait for AHB idle and let the PHY settle. */
+    while (!(usbRead(GRSTCTL) & GRSTCTL_AHBIDLE)) {
+    }
+    usbWrite(GRSTCTL, GRSTCTL_CSFTRST);
+    while (usbRead(GRSTCTL) & GRSTCTL_CSFTRST) {
+    }
+    PIT::me()->delay(100);
+    _info.coreGusbcfg = usbRead(GUSBCFG);
+    _info.coreGahbcfg = usbRead(GAHBCFG);
+    _info.coreHcfg = usbRead(HCFG);
+    _info.coreGintsts = usbRead(GINTSTS);
+
+    /* Select the high-speed UTMI+ PHY, 8 bit wide (BCM2835). */
+    const uint32_t hwcfg2 = usbRead(GHWCFG2);
+    const uint32_t hsPhyType = (hwcfg2 >> 6) & 0x3u;
+    gusbcfg = usbRead(GUSBCFG);
+    gusbcfg &= ~(GUSBCFG_HNPCAP | GUSBCFG_SRPCAP);
+    if (hsPhyType == 2) {
+        gusbcfg |= GUSBCFG_ULPI_UTMI_SEL;
+        gusbcfg &= ~(GUSBCFG_PHYIF16 | GUSBCFG_DDRSEL);
+    } else {
+        gusbcfg &= ~(GUSBCFG_ULPI_UTMI_SEL | GUSBCFG_PHYIF16);
+    }
+    usbWrite(GUSBCFG, gusbcfg);
+
+    /*
+     * BCM2835 quirk: bits 2:1 are the maximum AXI burst length and
+     * bit 4 asks the core to wait for AXI writes. Linux and Circle
+     * both program 0x10 here; together with DMA enable this is 0x30.
+     */
+    ahbcfg = usbRead(GAHBCFG);
+    ahbcfg &= ~GAHBCFG_MAX_AXI_BURST_MASK;
+    ahbcfg |= GAHBCFG_DMA_EN | GAHBCFG_WAIT_AXI_WRITES;
+    usbWrite(GAHBCFG, ahbcfg);
+
+    /*
+     * On the Pi1 the ID pin already selects host mode. After the soft
+     * reset wait for the debounce; only force host mode if it is still
+     * needed (for example in QEMU, which reports a B-device ID pin).
+     */
+    bool hostMode = false;
+    unsigned int hostWait = PIT::me()->counter();
+    while (true) {
+        if (usbRead(GINTSTS) & GINTSTS_CURMODE_HOST) {
+            hostMode = true;
+            break;
+        }
+        if (PIT::me()->counter() - hostWait >= 100000) {
+            break;
+        }
+    }
+    if (!hostMode) {
+        usbWrite(GUSBCFG, (usbRead(GUSBCFG) & ~GUSBCFG_FORCE_DEV)
+                          | GUSBCFG_FORCE_HOST | GUSBCFG_TOUTCAL_MASK);
+        hostWait = PIT::me()->counter();
+        while (!(usbRead(GINTSTS) & GINTSTS_CURMODE_HOST)) {
+            if (PIT::me()->counter() - hostWait >= 100000) {
+                _info.error = "host mode failed";
+                OS::serial->write("usb: host mode failed\n");
+                return false;
+            }
+        }
+    }
+    /* Calibrate the HS/FS timeout to the maximum value. */
+    usbWrite(GUSBCFG, usbRead(GUSBCFG) | GUSBCFG_TOUTCAL_MASK);
+
     usbWrite(GINTMSK, 0);
     usbWrite(HAINTMSK, 0);
-    usbWrite(GUSBCFG, (usbRead(GUSBCFG) & ~GUSBCFG_FORCE_DEV)
-                      | GUSBCFG_FORCE_HOST);
-    usbWrite(HCFG, (usbRead(HCFG) & ~HCFG_CLKSEL_MASK)
-                   | HCFG_CLKSEL_48MHZ);
+    usbWrite(GINTSTS, 0xFFFFFFFF);
+    usbWrite(GOTGINT, 0xFFFFFFFF);
 
-    /* Do not spend time on the reset when no keyboard is attached. */
-    if (!(usbRead(HPRT0) & HPRT0_CONNSTS)) {
+    usbWrite(PCGCTL, 0); /* restart the PHY clock */
+    /* Linux picks 48 MHz only for a full-speed PHY, else 30/60 MHz. */
+    usbWrite(HCFG, (usbRead(HCFG) & ~HCFG_CLKSEL_MASK));
+
+    /* Host FIFO partition as used by the BCM2835 Linux DWC2 glue. */
+    constexpr uint32_t rxFifo = 774;
+    constexpr uint32_t nperioFifo = 256;
+    constexpr uint32_t perioFifo = 256;
+    usbWrite(GRXFSIZ, rxFifo);
+    usbWrite(GNPTXFSIZ, (nperioFifo << 16) | rxFifo);
+    usbWrite(HPTXFSIZ, (perioFifo << 16) | (rxFifo + nperioFifo));
+
+    /* Flush all TX and the RX FIFO like Circle's host init. */
+    while (!(usbRead(GRSTCTL) & GRSTCTL_AHBIDLE)) {
+    }
+    usbWrite(GRSTCTL, GRSTCTL_TXFLSH | GRSTCTL_TXFNUM_ALL);
+    while (usbRead(GRSTCTL) & GRSTCTL_TXFLSH) {
+    }
+    while (!(usbRead(GRSTCTL) & GRSTCTL_AHBIDLE)) {
+    }
+    usbWrite(GRSTCTL, GRSTCTL_RXFLSH);
+    while (usbRead(GRSTCTL) & GRSTCTL_RXFLSH) {
+    }
+
+    /* Turn on VBUS and wait for a device to appear. */
+    uint32_t port = usbRead(HPRT0);
+    port &= ~HPRT0_DEFAULT_MASK;
+    if (!(port & HPRT0_PWR)) {
+        port |= HPRT0_PWR;
+        usbWrite(HPRT0, port);
+    }
+    for (int i = 0; i < 51; ++i) {
+        port = usbRead(HPRT0);
+        if (port & HPRT0_CONNSTS) {
+            break;
+        }
+        PIT::me()->delay(10);
+    }
+    _info.hprt0 = port;
+    if (!(port & HPRT0_CONNSTS)) {
+        _info.error = "no device on root port";
         return false;
     }
 
-    /* Reset the root port and wait for the device to be enabled. */
-    usbWrite(HPRT0, HPRT0_PWR | HPRT0_RST);
-    PIT::me()->delay(10);
-    usbWrite(HPRT0, HPRT0_PWR);
-    PIT::me()->delay(10);
+    /* USB 2.0: let the connection settle, then reset for 50 ms. */
+    PIT::me()->delay(100);
+    port = usbRead(HPRT0);
+    port &= ~HPRT0_DEFAULT_MASK;
+    port |= HPRT0_PWR | HPRT0_RST;
+    usbWrite(HPRT0, port);
+    PIT::me()->delay(50);
+    port = usbRead(HPRT0);
+    port &= ~HPRT0_DEFAULT_MASK;
+    port &= ~HPRT0_RST;
+    port |= HPRT0_PWR;
+    usbWrite(HPRT0, port);
+    PIT::me()->delay(20);
 
-    const uint32_t port = usbRead(HPRT0);
+    port = usbRead(HPRT0);
+    _info.hprt0 = port;
     if (!(port & HPRT0_ENA)) {
+        _info.error = "root port enable failed";
         OS::serial->write("usb: port enable failed\n");
         return false;
     }
 
-    const uint32_t speed = (port & HPRT0_SPD_MASK) >> HPRT0_SPD_SHIFT;
-    _ep0Mps = (speed == 0) ? 64 : 8; /* high speed uses 64, else 8 */
+    const uint8_t rootSpeed =
+        static_cast<uint8_t>((port & HPRT0_SPD_MASK) >> HPRT0_SPD_SHIFT);
+    _rootHighSpeed = (rootSpeed == 0);
+    _info.rootSpeed = rootSpeed;
+    _info.setupGusbcfg = usbRead(GUSBCFG);
+    _info.setupGahbcfg = usbRead(GAHBCFG);
+    _info.setupHcfg = usbRead(HCFG);
+    _info.setupHprt0 = usbRead(HPRT0);
+    _info.setupGintsts = usbRead(GINTSTS);
 
-    if (!enumerate()) {
-        OS::serial->write("usb: enumeration failed\n");
+    _target = Target();
+    _target.address = 0;
+    _target.speed = rootSpeed;
+    _target.ep0Mps = (rootSpeed == 0) ? 64 : 8;
+
+    uint8_t descriptor[18];
+    if (!readDeviceDescriptor(descriptor)) {
+        _info.error = "device descriptor failed";
+        OS::serial->write("usb: device descriptor failed\n");
+        return false;
+    }
+    _info.rootClass = descriptor[4];
+    _info.rootVendor = static_cast<uint16_t>(descriptor[8]
+                       | (static_cast<uint16_t>(descriptor[9]) << 8));
+    _info.rootProduct = static_cast<uint16_t>(descriptor[10]
+                        | (static_cast<uint16_t>(descriptor[11]) << 8));
+
+    bool found;
+    if (descriptor[4] == 9) {
+        /* The root device is a hub (built into the Pi1 / QEMU). */
+        _info.rootKind = HUB;
+        found = enumerateHub();
+    } else {
+        /* Keyboard directly on the root port (e.g. Pi Zero). */
+        _info.rootKind = OTHER;
+        if (!setAddress(1)) {
+            _info.error = "set address failed";
+            OS::serial->write("usb: set address failed\n");
+            return false;
+        }
+        _info.rootAddress = _target.address;
+        found = configureKeyboard();
+        if (found) {
+            _info.rootKind = KEYBOARD;
+        } else {
+            _info.error = "not a boot HID keyboard";
+        }
+    }
+
+    if (!found) {
+        if (_info.error == nullptr) {
+            _info.error = "keyboard enumeration failed";
+        }
+        OS::serial->write("usb: keyboard enumeration failed\n");
         return false;
     }
 
     _ready = true;
+    _info.ready = true;
+    _info.error = nullptr;
     _lastPoll = OS::systime;
     OS::serial->write("usb: keyboard ready\n");
     return true;
 }
 
-bool UsbKeyboard::enumerate()
+bool UsbKeyboard::readDeviceDescriptor(uint8_t* desc)
 {
-    uint8_t descriptor[64];
-
-    /* First 8 bytes of the device descriptor to learn bMaxPacketSize0. */
-    for (int i = 0; i < 8; ++i) {
-        descriptor[i] = 0;
-    }
-    if (!control(0x80, 0x06, 0x0100, 0, 8, descriptor)) {
+    uint8_t first[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    if (!control(0x80, 0x06, 0x0100, 0, 8, first)) {
         return false;
     }
-    if (descriptor[1] != 1) {
+    if (first[1] != 1) {
         return false;
     }
-    const uint8_t mps = descriptor[7];
+    const uint8_t mps = first[7];
     if (mps == 8 || mps == 16 || mps == 32 || mps == 64) {
-        _ep0Mps = mps;
+        _target.ep0Mps = mps;
     }
 
-    /* Complete device descriptor. */
     for (int i = 0; i < 18; ++i) {
-        descriptor[i] = 0;
+        desc[i] = 0;
     }
-    if (!control(0x80, 0x06, 0x0100, 0, 18, descriptor)) {
+    if (!control(0x80, 0x06, 0x0100, 0, 18, desc)) {
         return false;
     }
-    if (descriptor[1] != 1 || descriptor[0] < 18) {
-        return false;
-    }
+    return desc[1] == 1 && desc[0] >= 18;
+}
 
-    /* Move the device to address 1. */
-    if (!control(0x00, 0x05, 1, 0, 0, nullptr)) {
+bool UsbKeyboard::readConfigDescriptor(uint8_t* config, uint32_t& total)
+{
+    uint8_t header[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    if (!control(0x80, 0x06, 0x0200, 0, 9, header)) {
         return false;
     }
-    _address = 1;
-
-    /* Configuration descriptor header, then the whole configuration. */
-    uint8_t config[64];
-    for (int i = 0; i < 9; ++i) {
-        config[i] = 0;
-    }
-    if (!control(0x80, 0x06, 0x0200, 0, 9, config)) {
+    if (header[1] != 2) {
         return false;
     }
-    if (config[1] != 2) {
-        return false;
-    }
-    uint32_t total = static_cast<uint32_t>(config[2])
-                   | (static_cast<uint32_t>(config[3]) << 8);
-    if (total < 9 || total > sizeof(config)) {
+    total = static_cast<uint32_t>(header[2])
+          | (static_cast<uint32_t>(header[3]) << 8);
+    _configTotal = static_cast<uint16_t>(total);
+    if (total < 9 || total > MAX_CONFIG_DESC) {
         return false;
     }
     for (uint32_t i = 0; i < total; ++i) {
@@ -214,10 +534,37 @@ bool UsbKeyboard::enumerate()
                  config)) {
         return false;
     }
+    return true;
+}
 
-    /* Find the boot keyboard interface and its interrupt IN endpoint. */
+bool UsbKeyboard::setAddress(uint8_t address)
+{
+    if (!control(0x00, 0x05, address, 0, 0, nullptr)) {
+        return false;
+    }
+    _target.address = address;
+    return true;
+}
+
+bool UsbKeyboard::configureKeyboard()
+{
+    _configTotal = 0;
+    _configError = nullptr;
+
+    uint8_t config[MAX_CONFIG_DESC];
+    uint32_t total = 0;
+    if (!readConfigDescriptor(config, total)) {
+        _configError = "config descriptor failed";
+        return false;
+    }
+
     bool hidKeyboard = false;
+    bool keyboardInterface = false;
     bool foundEndpoint = false;
+    uint8_t ep = 0;
+    uint8_t iface = 0;
+    uint16_t mps = 0;
+    uint8_t interfaceClass = 0;
     uint32_t offset = 0;
     while (offset + 2 <= total) {
         const uint8_t length = config[offset];
@@ -226,41 +573,245 @@ bool UsbKeyboard::enumerate()
             break;
         }
         if (type == 4 && length >= 9) {
+            interfaceClass = config[offset + 5];
             /* bInterfaceClass=3 (HID), subclass=1 (boot), protocol=1 */
-            if (config[offset + 5] == 3 && config[offset + 6] == 1
-                    && config[offset + 7] == 1) {
+            keyboardInterface = (interfaceClass == 3
+                    && config[offset + 6] == 1 && config[offset + 7] == 1);
+            if (keyboardInterface) {
                 hidKeyboard = true;
+                iface = config[offset + 2];
             }
-        } else if (type == 5 && length >= 7 && hidKeyboard) {
+        } else if (type == 5 && length >= 7 && keyboardInterface
+                && !foundEndpoint) {
             const uint8_t address = config[offset + 2];
             const uint8_t attributes = config[offset + 3];
             if ((address & 0x80) && (attributes & 0x3) == 3) {
-                _epNum = address & 0x0F;
-                _intrMps = static_cast<uint16_t>(config[offset + 4]
-                           | (static_cast<uint16_t>(config[offset + 5]) << 8));
-                _intrMps &= HCCHAR_MPS_MASK;
+                ep = address & 0x0F;
+                mps = static_cast<uint16_t>(config[offset + 4]
+                      | (static_cast<uint16_t>(config[offset + 5]) << 8));
+                mps &= HCCHAR_MPS_MASK;
                 foundEndpoint = true;
             }
         }
         offset += length;
     }
-    if (!hidKeyboard || !foundEndpoint || _intrMps == 0) {
+    if (!hidKeyboard) {
+        _configError = "no boot keyboard interface";
+        return false;
+    }
+    if (!foundEndpoint || mps == 0) {
+        _configError = "no keyboard interrupt endpoint";
         return false;
     }
 
     /* Select configuration 1. */
     if (!control(0x00, 0x09, 1, 0, 0, nullptr)) {
+        _configError = "set configuration failed";
+        return false;
+    }
+    /* Use the 8 byte boot keyboard report and send on change only. */
+    if (!control(0x21, 0x0B, 0, iface, 0, nullptr)) { /* SET_PROTOCOL */
+        _configError = "set protocol failed";
+        return false;
+    }
+    if (!control(0x21, 0x0A, 0, iface, 0, nullptr)) { /* SET_IDLE */
+        _configError = "set idle failed";
         return false;
     }
 
-    /* Use the 8 byte boot keyboard report and send on change only. */
-    if (!control(0x21, 0x0B, 0, 0, 0, nullptr)) { /* SET_PROTOCOL */
-        return false;
-    }
-    if (!control(0x21, 0x0A, 0, 0, 0, nullptr)) { /* SET_IDLE */
-        return false;
-    }
+    _epNum = ep;
+    _ifaceNum = iface;
+    _intrMps = mps;
+    _intrPid = 0;
+    _info.keyboardAddress = _target.address;
+    _info.keyboardInterface = iface;
+    _info.keyboardEndpoint = ep;
+    _info.keyboardMps = mps;
+    _info.keyboardSpeed = _target.speed;
+    _info.keyboardSplit = _target.split;
+    _info.keyboardHubAddress = _target.split ? _target.hubAddress : 0;
+    _info.keyboardHubPort = _target.split ? _target.hubPort : 0;
     return true;
+}
+
+bool UsbKeyboard::getPortStatus(uint8_t port, uint16_t& status)
+{
+    uint8_t data[4] = {0, 0, 0, 0};
+    if (!control(0xA3, 0x00, 0, port, 4, data)) {
+        return false;
+    }
+    status = static_cast<uint16_t>(data[0]
+             | (static_cast<uint16_t>(data[1]) << 8));
+    return true;
+}
+
+bool UsbKeyboard::setPortFeature(uint8_t port, uint8_t feature)
+{
+    return control(0x23, 0x03, feature, port, 0, nullptr);
+}
+
+bool UsbKeyboard::clearPortFeature(uint8_t port, uint8_t feature)
+{
+    return control(0x23, 0x01, feature, port, 0, nullptr);
+}
+
+bool UsbKeyboard::enumerateHub()
+{
+    /* Give the hub an address, then read its configuration. */
+    if (!setAddress(1)) {
+        _info.error = "hub set address failed";
+        return false;
+    }
+    _info.rootAddress = _target.address;
+    const Target hub = _target;
+
+    uint8_t config[MAX_CONFIG_DESC];
+    uint32_t total = 0;
+    if (!readConfigDescriptor(config, total)) {
+        _info.error = "hub configuration descriptor failed";
+        return false;
+    }
+    if (!control(0x00, 0x09, 1, 0, 0, nullptr)) { /* SET_CONFIGURATION */
+        _info.error = "hub set configuration failed";
+        return false;
+    }
+
+    /* Hub descriptor: byte 2 is bNbrPorts. */
+    uint8_t hubDesc[16] = {0};
+    if (!control(0xA0, 0x06, 0x2900, 0, sizeof(hubDesc), hubDesc)) {
+        _info.error = "hub descriptor failed";
+        return false;
+    }
+    uint8_t ports = hubDesc[2];
+    if (ports == 0) {
+        _info.error = "hub reports no ports";
+        return false;
+    }
+    if (ports > 15) {
+        ports = 15;
+    }
+    _info.hubPorts = ports;
+    for (uint8_t i = 0; i < ports; ++i) {
+        _info.ports[i] = PortInfo();
+    }
+
+    /* Power all ports and wait for the hub's power-good delay. */
+    for (uint8_t port = 1; port <= ports; ++port) {
+        _target = hub;
+        (void)setPortFeature(port, HUB_PORT_POWER);
+    }
+    unsigned int powerMs = static_cast<unsigned int>(hubDesc[5]) * 2;
+    if (powerMs < 10) {
+        powerMs = 10;
+    }
+    PIT::me()->delay(powerMs);
+
+    uint8_t nextAddress = 2;
+    for (uint8_t port = 1; port <= ports; ++port) {
+        _target = hub;
+        uint16_t status = 0;
+        if (!getPortStatus(port, status)) {
+            continue;
+        }
+        _info.ports[port - 1].status = status;
+        if (!(status & HUB_STAT_CONNECTION)) {
+            continue;
+        }
+
+        _target = hub;
+        (void)clearPortFeature(port, HUB_PORT_C_CONNECTION);
+
+        /* Reset the port; the hub enables it when the reset finishes. */
+        _target = hub;
+        if (!setPortFeature(port, HUB_PORT_RESET)) {
+            continue;
+        }
+
+        bool enabled = false;
+        uint16_t portStatus = 0;
+        for (int tries = 0; tries < 50; ++tries) {
+            PIT::me()->delay(10);
+            _target = hub;
+            if (!getPortStatus(port, portStatus)) {
+                break;
+            }
+            if (portStatus & HUB_STAT_ENABLE) {
+                enabled = true;
+                break;
+            }
+        }
+        _info.ports[port - 1].status = portStatus;
+        if (!enabled) {
+            _info.ports[port - 1].kind = UNKNOWN;
+            continue;
+        }
+
+        _target = hub;
+        (void)clearPortFeature(port, HUB_PORT_C_RESET);
+        (void)clearPortFeature(port, HUB_PORT_C_ENABLE);
+        (void)clearPortFeature(port, HUB_PORT_C_CONNECTION);
+
+        uint8_t portSpeed = 1; /* full speed if neither bit is set */
+        if (portStatus & HUB_STAT_LOW_SPEED) {
+            portSpeed = 2;
+        } else if (portStatus & HUB_STAT_HIGH_SPEED) {
+            portSpeed = 0;
+        }
+        _info.ports[port - 1].speed = portSpeed;
+        _info.ports[port - 1].kind = UNKNOWN;
+
+        Target child;
+        child.address = 0;
+        child.ep0Mps = (portSpeed == 0) ? 64 : 8;
+        child.speed = portSpeed;
+        child.hubAddress = hub.address;
+        child.hubPort = port;
+        /*
+         * A full/low-speed device behind a high-speed hub needs USB 2.0
+         * split transactions. A full-speed hub (like QEMU's default one)
+         * simply repeats the packets for its downstream devices.
+         */
+        child.split = _rootHighSpeed && (portSpeed != 0);
+        _target = child;
+
+        uint8_t childDesc[18];
+        if (!readDeviceDescriptor(childDesc)) {
+            continue;
+        }
+        PortInfo& portInfo = _info.ports[port - 1];
+        portInfo.deviceClass = childDesc[4];
+        portInfo.vendor = static_cast<uint16_t>(childDesc[8]
+                           | (static_cast<uint16_t>(childDesc[9]) << 8));
+        portInfo.product = static_cast<uint16_t>(childDesc[10]
+                            | (static_cast<uint16_t>(childDesc[11]) << 8));
+        portInfo.kind = (childDesc[4] == 9) ? HUB : OTHER;
+
+        if (nextAddress > 127) {
+            break;
+        }
+        const uint8_t assigned = nextAddress++;
+        if (!setAddress(assigned)) {
+            portInfo.kind = UNKNOWN;
+            continue;
+        }
+        portInfo.address = assigned;
+
+        /* USB hubs behind hubs are not needed for the built-in Pi1 hub. */
+        if (childDesc[4] == 9) {
+            continue;
+        }
+        if (configureKeyboard()) {
+            portInfo.kind = KEYBOARD;
+            return true;
+        }
+        portInfo.error = _configError;
+        portInfo.configTotal = _configTotal;
+        /* Some other device on this port: keep scanning the next port. */
+    }
+    if (_info.error == nullptr) {
+        _info.error = "no boot HID keyboard behind hub";
+    }
+    return false;
 }
 
 bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
@@ -279,7 +830,8 @@ bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
 
     uint32_t hcint = 0;
     int actual = 0;
-    if (!transfer(0, EPTYPE_CONTROL, false, 3, 8, _ep0Mps, 100000,
+    uint8_t pid = 3; /* SETUP */
+    if (!transfer(0, EPTYPE_CONTROL, false, pid, 8, _target.ep0Mps, 100000,
                   hcint, actual)) {
         return false;
     }
@@ -291,10 +843,11 @@ bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
 
     if (length > 0) {
         uint16_t done = 0;
+        uint8_t dataPid = 2; /* DATA1 starts the control data stage */
         while (done < length) {
             uint16_t chunk = static_cast<uint16_t>(length - done);
-            if (chunk > _ep0Mps) {
-                chunk = _ep0Mps;
+            if (chunk > _target.ep0Mps) {
+                chunk = _target.ep0Mps;
             }
 
             if (!deviceToHost) {
@@ -303,8 +856,8 @@ bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
                 }
             }
 
-            if (!transfer(0, EPTYPE_CONTROL, deviceToHost, 0, chunk,
-                          _ep0Mps, 100000, hcint, actual)) {
+            if (!transfer(0, EPTYPE_CONTROL, deviceToHost, dataPid, chunk,
+                          _target.ep0Mps, 100000, hcint, actual)) {
                 return false;
             }
             if ((hcint & HCINT_ERRORS) || !(hcint & HCINT_XFERCOMPL)) {
@@ -326,9 +879,10 @@ bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
         }
     }
 
-    /* Status stage: opposite direction, zero length. */
-    if (!transfer(0, EPTYPE_CONTROL, !deviceToHost, 0, 0, _ep0Mps,
-                  100000, hcint, actual)) {
+    /* Status stage: opposite direction, zero length, DATA1. */
+    uint8_t statusPid = 2;
+    if (!transfer(0, EPTYPE_CONTROL, !deviceToHost, statusPid, 0,
+                  _target.ep0Mps, 100000, hcint, actual)) {
         return false;
     }
     if ((hcint & HCINT_ERRORS) || !(hcint & HCINT_XFERCOMPL)) {
@@ -337,9 +891,10 @@ bool UsbKeyboard::control(uint8_t requestType, uint8_t request,
     return true;
 }
 
-bool UsbKeyboard::transfer(uint8_t ep, uint8_t type, bool in, uint8_t pid,
-                           uint32_t length, uint16_t mps, uint32_t timeoutUs,
-                           uint32_t& hcint, int& actual)
+bool UsbKeyboard::channelAttempt(uint8_t ep, uint8_t type, bool in,
+                                 uint8_t& pid, uint32_t length, uint16_t mps,
+                                 bool completeSplit, uint32_t timeoutUs,
+                                 uint32_t& hcint, int& actual)
 {
     hcint = 0;
     actual = 0;
@@ -350,22 +905,57 @@ bool UsbKeyboard::transfer(uint8_t ep, uint8_t type, bool in, uint8_t pid,
         usbWrite(HCCHAR0, old | HCCHAR_CHDIS);
     }
 
-    usbWrite(HCINT0, 0xFFFFFFFF);
-    usbWrite(HCINTMSK0, 0);
-    usbWrite(HCSPLT0, 0);
-    usbWrite(HCDMA0,
-             static_cast<uint32_t>(reinterpret_cast<uintptr_t>(_dma)));
-    usbWrite(HCTSIZ0, (static_cast<uint32_t>(pid & 3u) << 29)
-                      | HCTSIZ_PKTCNT_ONE
-                      | (length & HCTSIZ_XFER_MASK));
+    uint32_t hcsplt = 0;
+    if (_target.split) {
+        hcsplt = HCSPLT_SPLTENA | HCSPLT_XACTPOS_ALL;
+        if (completeSplit) {
+            hcsplt |= HCSPLT_COMPSPLT;
+        }
+        hcsplt |= static_cast<uint32_t>(_target.hubAddress)
+                  << HCSPLT_HUBADDR_SHIFT;
+        hcsplt |= static_cast<uint32_t>(_target.hubPort)
+                  & HCSPLT_PRTADDR_MASK;
+    }
 
-    const uint32_t hcchar = HCCHAR_CHENA
-        | (static_cast<uint32_t>(_address) << HCCHAR_DEVADDR_SHIFT)
+    uint32_t mult = 1;
+    if (_target.split && type == EPTYPE_INTERRUPT) {
+        mult = 3; /* Linux uses 3 extra transactions for split interrupt */
+    }
+
+    uint32_t hcchar = HCCHAR_CHENA
+        | (static_cast<uint32_t>(_target.address) << HCCHAR_DEVADDR_SHIFT)
         | (static_cast<uint32_t>(type) << HCCHAR_EPTYPE_SHIFT)
         | (in ? HCCHAR_EPDIR : 0)
         | (static_cast<uint32_t>(ep) << HCCHAR_EPNUM_SHIFT)
-        | (static_cast<uint32_t>(mps) & HCCHAR_MPS_MASK);
+        | (static_cast<uint32_t>(mps) & HCCHAR_MPS_MASK)
+        | ((mult & 3u) << HCCHAR_MULTICNT_SHIFT);
+    if (_target.speed == 2) { /* low speed */
+        hcchar |= HCCHAR_LSPDDEV;
+    }
+    if (_target.split && type == EPTYPE_INTERRUPT) {
+        if (!(usbRead(HFNUM) & 1u)) {
+            hcchar |= HCCHAR_ODDFRM;
+        }
+    }
+
+    const uint32_t dmaBus = static_cast<uint32_t>(
+        reinterpret_cast<uintptr_t>(_dma)) + USB_DMA_BUS_OFFSET;
+    const uint32_t hctsiz = (static_cast<uint32_t>(pid & 3u) << 29)
+                          | HCTSIZ_PKTCNT_ONE
+                          | (length & HCTSIZ_XFER_MASK);
+
+    usbWrite(HCINT0, 0xFFFFFFFF);
+    usbWrite(HCINTMSK0, 0);
+    usbWrite(HCSPLT0, hcsplt);
+    usbWrite(HCDMA0, dmaBus);
+    usbWrite(HCTSIZ0, hctsiz);
     usbWrite(HCCHAR0, hcchar);
+
+    _info.lastHcint = 0;
+    _info.lastHctsiz = hctsiz;
+    _info.lastHcchar = hcchar;
+    _info.lastHcsplt = hcsplt;
+    _info.lastHcdma = dmaBus;
 
     const unsigned int start = PIT::me()->counter();
     for (;;) {
@@ -379,26 +969,150 @@ bool UsbKeyboard::transfer(uint8_t ep, uint8_t type, bool in, uint8_t pid,
             if (current & HCCHAR_CHENA) {
                 usbWrite(HCCHAR0, current | HCCHAR_CHDIS);
             }
+            _info.lastHcint = hcint;
+            _info.lastHctsiz = usbRead(HCTSIZ0);
+            _info.lastHcchar = usbRead(HCCHAR0);
+            _info.lastHcsplt = usbRead(HCSPLT0);
+            _info.lastHcdma = usbRead(HCDMA0);
             usbWrite(HCINT0, 0xFFFFFFFF);
-            hcint = 0;
             return false;
         }
     }
 
-    const uint32_t remaining = usbRead(HCTSIZ0) & HCTSIZ_XFER_MASK;
+    const uint32_t finalHctsiz = usbRead(HCTSIZ0);
+    const uint32_t remaining = finalHctsiz & HCTSIZ_XFER_MASK;
     if (remaining <= length) {
         actual = static_cast<int>(length - remaining);
     }
-    usbWrite(HCINT0, hcint);
+    pid = static_cast<uint8_t>((finalHctsiz >> 29) & 3u);
+    _info.lastHcint = hcint;
+    _info.lastHctsiz = finalHctsiz;
+    usbWrite(HCINT0, 0xFFFFFFFF);
     return true;
+}
+
+bool UsbKeyboard::transfer(uint8_t ep, uint8_t type, bool in, uint8_t& pid,
+                           uint32_t length, uint16_t mps, uint32_t timeoutUs,
+                           uint32_t& hcint, int& actual)
+{
+    hcint = 0;
+    actual = 0;
+
+    if (!_target.split) {
+        return channelAttempt(ep, type, in, pid, length, mps, false,
+                              timeoutUs, hcint, actual);
+    }
+
+    /*
+     * Split transaction state machine: an SSPLIT hands the request to
+     * the hub's transaction translator; a CSPLIT fetches the result.
+     * CSPLIT is repeated while the hub answers NYET. One channel
+     * transaction carries one packet (at most mps).
+     */
+    const unsigned int start = PIT::me()->counter();
+    uint32_t done = 0;
+    bool complete = false;
+
+    for (;;) {
+        const unsigned int elapsed = PIT::me()->counter() - start;
+        if (elapsed >= timeoutUs) {
+            hcint = 0;
+            return false;
+        }
+
+        uint32_t remaining = length - done;
+        uint32_t chunkLen = remaining;
+        if (chunkLen > mps) {
+            chunkLen = mps;
+        }
+
+        /*
+         * The core expects split IN transfers to be programmed with the
+         * endpoint's max packet size (Linux does the same); the device
+         * still returns only the bytes belonging to the control request.
+         */
+        uint32_t channelLen;
+        if (in) {
+            channelLen = mps;
+        } else if (complete) {
+            channelLen = 0;
+        } else {
+            channelLen = chunkLen;
+        }
+
+        uint32_t chHcint = 0;
+        int chActual = 0;
+        const uint32_t remainingTimeout = timeoutUs - elapsed;
+        if (!channelAttempt(ep, type, in, pid, channelLen, mps, complete,
+                            remainingTimeout, chHcint, chActual)) {
+            hcint = chHcint;
+            return false;
+        }
+        hcint = chHcint;
+
+        if (chHcint & HCINT_ERRORS) {
+            return false;
+        }
+
+        if (!complete) {
+            if ((chHcint & HCINT_NAK)
+                    || ((chHcint & HCINT_NYET)
+                        && !(chHcint & (HCINT_ACK | HCINT_XFERCOMPL)))) {
+                if (type == EPTYPE_INTERRUPT) {
+                    return false; /* no key event pending */
+                }
+                continue; /* retry the start split */
+            }
+            if (chHcint & (HCINT_ACK | HCINT_XFERCOMPL)) {
+                complete = true;
+                if (!in) {
+                    /* SSPLIT OUT accepted the data; CSPLIT is zero-length. */
+                    done = length;
+                }
+            } else {
+                return false;
+            }
+        } else {
+            if (!(chHcint & HCINT_XFERCOMPL)) {
+                if (chHcint & HCINT_NYET) {
+                    continue; /* transaction translator is not ready yet */
+                }
+                if (chHcint & HCINT_NAK) {
+                    if (type == EPTYPE_INTERRUPT) {
+                        return false;
+                    }
+                    complete = false;
+                    done = 0;
+                    continue;
+                }
+                return false;
+            }
+            complete = false;
+            if (in) {
+                uint32_t got = (chActual > 0)
+                    ? static_cast<uint32_t>(chActual) : 0;
+                if (got > remaining) {
+                    got = remaining;
+                }
+                done += got;
+                actual = static_cast<int>(done);
+                if (got < chunkLen || done >= length) {
+                    return true;
+                }
+            } else {
+                actual = static_cast<int>(length);
+                return true;
+            }
+        }
+    }
 }
 
 bool UsbKeyboard::interruptIn()
 {
     uint32_t hcint = 0;
     int actual = 0;
-    if (!transfer(_epNum, EPTYPE_INTERRUPT, true, 0, 8, _intrMps,
-                  5000, hcint, actual)) {
+    if (!transfer(_epNum, EPTYPE_INTERRUPT, true, _intrPid, 8, _intrMps,
+                  10000, hcint, actual)) {
         return false;
     }
     if ((hcint & HCINT_ERRORS) || !(hcint & HCINT_XFERCOMPL)) {
@@ -438,6 +1152,32 @@ void UsbKeyboard::poll()
             break;
         }
     }
+}
+
+void UsbKeyboard::sample()
+{
+    _info.hfir = usbRead(HFIR);
+    _info.hfnum = usbRead(HFNUM);
+    _info.gsnpsid = usbRead(GSNPSID);
+    _info.ghwcfg2 = usbRead(GHWCFG2);
+    _info.ghwcfg3 = usbRead(GHWCFG3);
+    _info.ghwcfg4 = usbRead(GHWCFG4);
+    _info.gusbcfg = usbRead(GUSBCFG);
+    _info.gahbcfg = usbRead(GAHBCFG);
+    _info.grstctl = usbRead(GRSTCTL);
+    _info.gotgctl = usbRead(GOTGCTL);
+    _info.gintsts = usbRead(GINTSTS);
+    _info.hcfg = usbRead(HCFG);
+    _info.pcgctl = usbRead(PCGCTL);
+    _info.grxfsiz = usbRead(GRXFSIZ);
+    _info.gnptxfsiz = usbRead(GNPTXFSIZ);
+    _info.hptxfsiz = usbRead(HPTXFSIZ);
+    _info.hprt0Now = usbRead(HPRT0);
+    _info.hcintNow = usbRead(HCINT0);
+    _info.hccharNow = usbRead(HCCHAR0);
+    _info.hctsizNow = usbRead(HCTSIZ0);
+    _info.hcspltNow = usbRead(HCSPLT0);
+    _info.hcdmaNow = usbRead(HCDMA0);
 }
 
 void UsbKeyboard::processReport(const uint8_t* report)

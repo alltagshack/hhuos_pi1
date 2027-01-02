@@ -9,14 +9,24 @@ namespace {
  * order up, down, left, right, fire:
  *
  *   port 1: GPIO 17, 18, 22, 23, 24
- *   port 2: GPIO  5,  6, 12, 13, 16
+ *   port 2: GPIO  4,  7,  8,  9, 10
+ *
+ * All ten pins are on the 26-pin header of the Pi1 Model B rev2 as
+ * well as on the 40-pin header of the later Pi1 models. The previous
+ * port 2 mapping (5, 6, 12, 13, 16) was fatal on a Model B rev2:
+ * GPIO6 is LAN_RUN, the reset line of the LAN951x USB hub/Ethernet
+ * chip. Reconfiguring it as an input resets the hub and disconnects
+ * the USB keyboard (the Model B also has no header pins for 5, 12,
+ * 13 and 16). GPIO5 (CAM_LED) and GPIO16 (ACT LED) are board-owned
+ * there as well, so none of them are touched now.
  *
  * Nothing else is touched: GPIO14/15 carry the serial console,
- * GPIO0/1 the ID EEPROM and GPIO2/3 the I2C pins.
+ * GPIO0/1 the ID EEPROM, GPIO2/3 the I2C pins, and the board-specific
+ * LAN_RUN/ACT/CAM pins are left to the firmware.
  */
 const unsigned int PINS[2][5] = {
     {17, 18, 22, 23, 24},
-    { 5,  6, 12, 13, 16},
+    { 4,  7,  8,  9, 10},
 };
 
 bool configured = false;

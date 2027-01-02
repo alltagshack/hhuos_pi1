@@ -23,6 +23,30 @@
 #include "devices/Power.hpp"
 #include "devices/Revision.hpp"
 #include "devices/Joystick.hpp"
+#include "devices/UsbKeyboard.hpp"
+
+
+static const char* usbSpeedName(uint8_t speed)
+{
+    switch (speed) {
+    case 0: return "high";
+    case 1: return "full";
+    case 2: return "low";
+    default: return "?";
+    }
+}
+
+static const char* usbKindName(uint8_t kind)
+{
+    switch (kind) {
+    case UsbKeyboard::EMPTY: return "empty";
+    case UsbKeyboard::HUB: return "hub";
+    case UsbKeyboard::KEYBOARD: return "keyboard";
+    case UsbKeyboard::OTHER: return "other";
+    case UsbKeyboard::UNKNOWN: return "unreadable";
+    default: return "?";
+    }
+}
 
 void Shell::clean (int end) {
     /*
@@ -280,6 +304,7 @@ bool Shell::tryExecute () {
         VESA::me().print(
             "halt,reset,off  change system state\n"
             "rev             print board revision number\n"
+            "usb             USB host, hub ports and keyboard state\n"
             "ticks           measure tick, call and switch rates (1 second)\n"
             "joy             raw states of the two joystick GPIO ports\n"
             "joy swap        exchange joystick 1 and 2 (short pin header)\n\n"
@@ -813,6 +838,130 @@ bool Shell::tryExecute () {
         VESA::me().print("Pi revision code: ")
             .print((long)Revision::get(), 16)
             .print("\n");
+
+    } else if (CharTool::equal(_line, "usb")) {
+        UsbKeyboard* usb = UsbKeyboard::me();
+        usb->sample();
+        const UsbKeyboard::Info& u = usb->info();
+        VESA& v = VESA::me();
+
+        v.print("usb: DWC2 host HPRT0=")
+            .print(u.hprt0, 16, true)
+            .print(" power=").print(u.usbPowerOk ? "on" : "fail")
+            .print(" initialized=").print(u.initialized)
+            .print(" ready=").print(u.ready).print("\n");
+        v.print("pwr: before=").print(u.powerBefore, 16, true)
+         .print(u.powerQueryBeforeOk ? " ok" : " fail")
+         .print(" set=").print(u.powerSetResult, 16, true)
+         .print(u.powerCallOk ? " ok" : " fail")
+         .print(" after=").print(u.powerAfter, 16, true)
+         .print(u.powerQueryAfterOk ? " ok" : " fail").print("\n");
+        v.print("core: GUSBCFG=").print(u.coreGusbcfg, 16, true)
+         .print(" GAHBCFG=").print(u.coreGahbcfg, 16, true)
+         .print(" HCFG=").print(u.coreHcfg, 16, true)
+         .print(" GINTSTS=").print(u.coreGintsts, 16, true).print("\n");
+        v.print("setup: GUSBCFG=").print(u.setupGusbcfg, 16, true)
+         .print(" GAHBCFG=").print(u.setupGahbcfg, 16, true)
+         .print(" HCFG=").print(u.setupHcfg, 16, true).print("\n");
+        v.print("       HPRT0=").print(u.setupHprt0, 16, true)
+         .print(" GINTSTS=").print(u.setupGintsts, 16, true).print("\n");
+
+        v.print("root: ");
+        if (u.rootAddress != 0) {
+            v.print("addr=").print(static_cast<int>(u.rootAddress), 10)
+             .print(" speed=").print(usbSpeedName(u.rootSpeed))
+             .print(" class=").print(static_cast<int>(u.rootClass), 16, true)
+             .print(" vid=").print(static_cast<int>(u.rootVendor), 16, true)
+             .print(" pid=").print(static_cast<int>(u.rootProduct), 16, true)
+             .print(" (")
+             .print(usbKindName(u.rootKind))
+             .print(")");
+        } else {
+            v.print("no device, speed=").print(usbSpeedName(u.rootSpeed));
+        }
+        v.print("\n");
+
+        if (u.hubPorts > 0) {
+            v.print("hub ports: ").print(static_cast<int>(u.hubPorts), 10)
+             .print("\n");
+            for (uint8_t i = 0; i < u.hubPorts; ++i) {
+                const UsbKeyboard::PortInfo& p = u.ports[i];
+                v.print("  port ").print(static_cast<int>(i + 1), 10)
+                 .print(": status=")
+                 .print(static_cast<int>(p.status), 16, true)
+                 .print(" ").print(usbKindName(p.kind));
+                if (p.kind != UsbKeyboard::EMPTY) {
+                    v.print(" speed=").print(usbSpeedName(p.speed))
+                     .print(" addr=").print(static_cast<int>(p.address), 10)
+                     .print(" class=")
+                     .print(static_cast<int>(p.deviceClass), 16, true)
+                     .print(" vid=")
+                     .print(static_cast<int>(p.vendor), 16, true)
+                     .print(" pid=")
+                     .print(static_cast<int>(p.product), 16, true);
+                    if (p.configTotal != 0) {
+                        v.print(" cfg=").print(p.configTotal, 10);
+                    }
+                    if (p.error != nullptr) {
+                        v.print(" err=").print(p.error);
+                    }
+                }
+                v.print("\n");
+            }
+        }
+
+        if (u.keyboardAddress != 0) {
+            v.print("keyboard: addr=")
+             .print(static_cast<int>(u.keyboardAddress), 10)
+             .print(" if=").print(static_cast<int>(u.keyboardInterface), 10)
+             .print(" ep=").print(static_cast<int>(u.keyboardEndpoint), 10)
+             .print(" mps=").print(static_cast<int>(u.keyboardMps), 10)
+             .print(" speed=").print(usbSpeedName(u.keyboardSpeed));
+            if (u.keyboardSplit) {
+                v.print(" via hub=")
+                 .print(static_cast<int>(u.keyboardHubAddress), 10)
+                 .print(" port=")
+                 .print(static_cast<int>(u.keyboardHubPort), 10)
+                 .print(" split");
+            }
+            v.print("\n");
+        }
+
+        v.print("last: HCINT=").print(u.lastHcint, 16, true)
+         .print(" HCTSIZ=").print(u.lastHctsiz, 16, true)
+         .print(" HCCHAR=").print(u.lastHcchar, 16, true)
+         .print("\n     HCSPLT=").print(u.lastHcsplt, 16, true)
+         .print(" HCDMA=").print(u.lastHcdma, 16, true).print("\n");
+        v.print("hw: SNPSID=").print(u.gsnpsid, 16, true)
+         .print(" GHWCFG2=").print(u.ghwcfg2, 16, true)
+         .print(" GHWCFG3=").print(u.ghwcfg3, 16, true)
+         .print(" GHWCFG4=").print(u.ghwcfg4, 16, true).print("\n");
+        v.print("irq: HFIR=").print(u.hfir, 16, true)
+         .print(" HFNUM=").print(u.hfnum, 16, true).print("\n");
+        v.print("ctl: GUSBCFG=").print(u.gusbcfg, 16, true)
+         .print(" GAHBCFG=").print(u.gahbcfg, 16, true)
+         .print(" GRSTCTL=").print(u.grstctl, 16, true)
+         .print(" GOTGCTL=").print(u.gotgctl, 16, true)
+         .print("\n     GINTSTS=").print(u.gintsts, 16, true)
+         .print(" HCFG=").print(u.hcfg, 16, true)
+         .print(" PCGCTL=").print(u.pcgctl, 16, true)
+         .print(" HPRT0=").print(u.hprt0Now, 16, true).print("\n");
+        v.print("fifo: GRXFSIZ=").print(u.grxfsiz, 16, true)
+         .print(" GNPTXFSIZ=").print(u.gnptxfsiz, 16, true)
+         .print(" HPTXFSIZ=").print(u.hptxfsiz, 16, true).print("\n");
+        v.print("now: HCCHAR=").print(u.hccharNow, 16, true)
+         .print(" HCINT=").print(u.hcintNow, 16, true)
+         .print(" HCTSIZ=").print(u.hctsizNow, 16, true)
+         .print(" HCSPLT=").print(u.hcspltNow, 16, true)
+         .print("\n     HCDMA=").print(u.hcdmaNow, 16, true).print("\n");
+
+        if (u.error != nullptr) {
+            v.print("state: error: ").print(u.error).print("\n");
+        } else if (u.ready) {
+            v.print("state: ready\n");
+        } else {
+            v.print("state: not ready\n");
+        }
 
     } else if (CharTool::equal(_line, "ticks")) {
         /*

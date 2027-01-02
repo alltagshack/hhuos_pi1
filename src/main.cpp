@@ -23,6 +23,7 @@
 
 /* Provided by the linker script. */
 extern "C" uint8_t __bss_end[];
+extern "C" const char kernelBuildDate[];
 
 extern "C" void kernel_main() {
 
@@ -71,7 +72,7 @@ extern "C" void kernel_main() {
     VESA::me().print("C64 Pi1 OS\n")
         .print(kernelSize/1024, 10)
         .print("K KERNEL SIZE\n")
-        .print("build " __DATE__ " " __TIME__ "\n")
+        .print("build ").print(kernelBuildDate).print("\n")
         .print((OS::mm->unused())/(1024*1014), 10)
         .print("M BYTES FREE\n");
 

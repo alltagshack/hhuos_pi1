@@ -6,7 +6,7 @@
 /**
  * Interact.
  * 
- * It gets single chars from UART and put it to:
+ * It gets single chars from UART or Keyboard and put it to:
  * 
  * - UART (echo)
  * - Shell-Thread (which tries to execute)
@@ -29,7 +29,7 @@ public:
         _cnt = 0;
     }
     
-    char * name () {return "Interact (UART)";}
+    char * name () {return "Interact (UART, Keyb)";}
     void main ();
 };
 

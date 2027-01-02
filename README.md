@@ -37,7 +37,8 @@ The project combines three code bases:
   thread's own stack (stack-pointer based context switch).
 - Emulate a C64 as a normal thread in the same address space.
 - Video output to the Pi framebuffer (HDMI/composite); serial console
-  and a USB HID keyboard (directly on the DWC2 root port) as input.
+  and a USB HID keyboard (direct or behind the built-in Pi1 USB hub)
+  as input.
 - PRG files in `sdcard/ramdisk.bin` (loaded by the firmware):
   `ramdisk` lists them, `load <file.prg>` copies one into the memory
   of the running machine.
@@ -86,7 +87,8 @@ src/
     GpuMbox              VideoCore mailbox
     Gpio                 GPIO (BCM2835 pull up/down sequence)
     UART0, Serial        PL011 on GPIO14/15 as keyboard replacement
-    UsbKeyboard          minimal DWC2 host + USB boot-protocol HID keyboard
+    UsbKeyboard          DWC2 host, hub/port reset, split transactions,
+                         USB boot-protocol HID keyboard
     VESA.hpp/.cpp        text console on the framebuffer (cursor, colors)
     Clocks/Temperature/Revision/Power   mailbox based services
 ```
@@ -173,10 +175,12 @@ host with the cross toolchain.
   (mirrored line by line to the serial console), the cursor, which is
   drawn with `drawString()` and is *not* mirrored, and the screen of
   the emulated C64 while the machine runs. A QEMU USB keyboard is
-  attached directly to the DWC2 port (`-device usb-kbd,port=1`); the
-  kernel enumerates it and feeds its keys into the same input path as
-  the serial console. With the focus in the **`bcm2835-fb`** tab the
-  shell and the C64 can be controlled directly there.
+  attached behind QEMU's USB hub (`-device usb-kbd`); the kernel resets
+  the hub port, enumerates the keyboard (also through a high-speed hub
+  with USB 2.0 split transactions) and feeds its keys into the same
+  input path as the serial console. With the focus in the
+  **`bcm2835-fb`** tab the shell and the C64 can be controlled directly
+  there.
 - The **`serial0`** tab carries a mirror of every line printed with
   `VESA::print()` and still accepts typed input, so `help`, `ps`, `mem`,
   ... work there as before. Switch tabs with a click or Ctrl+Alt+1
@@ -238,6 +242,7 @@ project.
 
 ```
 rev                 board revision number
+usb                 USB host, hub ports and keyboard state
 mem                 heap information
 ps, kill            process list and kill a thread
 break, fault        bluescreen tests
@@ -308,7 +313,7 @@ closes to GND, input with pull-up, active low):
 port 1 (shares the keyboard matrix, like on the real machine):
   GPIO 17, 18, 22, 23, 24
 port 2 (the port most games use):
-  GPIO  5,  6, 12, 13, 16
+  GPIO  4,  7,  8,  9, 10
 ```
 
 The frame loop samples both sticks once per frame, which doubles as
@@ -316,7 +321,10 @@ their debounce, and feeds them to CIA1 like the original hardware —
 port 1 therefore reads as phantom key presses while a direction is
 held, exactly as on a real C64, which is why games use port 2. `joy`
 prints the raw pin states for the wiring test; GPIO14/15 (serial
-console), 0/1 (ID EEPROM) and 2/3 (I2C) are never touched.
+console), 0/1 (ID EEPROM) and 2/3 (I2C) are never touched. The pins
+of board-owned signals are left alone too: on a Pi1 Model B rev2
+GPIO6 is LAN_RUN (the USB hub/Ethernet reset), which must not be
+reconfigured as a joystick input.
 
 ## Status
 

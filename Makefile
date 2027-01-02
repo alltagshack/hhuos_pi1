@@ -40,6 +40,9 @@ MKRAMDISK  := tools/mkramdisk
 
 SRC_CXX   := $(shell find src -name '*.cpp')
 SRC_ASM   := $(shell find src -name '*.S')
+BUILDINFO := buildinfo.cpp
+BUILDINFO_OBJ := $(BUILDINFO:.cpp=.cpp.o)
+BUILDINFO_CXXFLAGS := $(filter-out -MMD -MP,$(CXXFLAGS))
 OBJ       := $(SRC_CXX:.cpp=.cpp.o) $(SRC_ASM:.S=.S.o) $(ROMOBJ)
 DEP       := $(SRC_CXX:.cpp=.cpp.d) $(SRC_ASM:.S=.S.d)
 
@@ -49,12 +52,12 @@ TARGET    := sdcard/kernel.img
 #
 # The window shows the framebuffer: the shell text (mirrored to the
 # serial port), the cursor and the screen of the emulated C64, which
-# are not mirrored. A USB keyboard (-device usb-kbd,port=1, attached
-# directly to the DWC2 port without QEMU's automatic USB hub) is
-# driven by the kernel's small DWC2/HID driver, so the shell and the
-# C64 can be controlled with the focus in the "bcm2835-fb" tab. The
-# serial console is still a tab of its own ("serial0" next to
-# "bcm2835-fb") and keeps working as before.
+# are not mirrored. A USB keyboard (-device usb-kbd) is driven by the
+# kernel's small DWC2/HID driver through QEMU's USB hub, just like a
+# keyboard on the built-in hub of a Pi1, so the shell and the C64 can
+# be controlled with the focus in the "bcm2835-fb" tab. The serial
+# console is still a tab of its own ("serial0" next to "bcm2835-fb")
+# and keeps working as before.
 #
 # Headless (e.g. over ssh):   make qemu QEMUDISPLAY=none
 # keeps the serial console on stdio and prints every screen line.
@@ -72,7 +75,7 @@ endif
 # Pi, QEMU has no firmware that reads config.txt.
 QEMUFLAGS  ?= -M raspi1ap -m 512 -display $(QEMUDISPLAYOPT) \
 	-monitor none -serial $(QEMUSERIAL) \
-	-device usb-kbd,port=1 \
+	-device usb-kbd \
 	-device loader,file=sdcard/ramdisk.bin,addr=0x100000,force-raw=on
 
 .PHONY: all clean qemu test e2e
@@ -82,8 +85,18 @@ all: $(TARGET) $(RAMDISK)
 $(TARGET): kernel.elf
 	$(OBJCOPY) -O binary $< $@
 
-kernel.elf: $(OBJ)
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+# The displayed build time is generated and compiled immediately
+# before the link step, so it is the time kernel.elf is created and not
+# the compile time of main.cpp. FORCE makes every build relink so the
+# timestamp is always fresh.
+.PHONY: FORCE
+FORCE:
+kernel.elf: $(OBJ) FORCE
+	@stamp="$$(date '+%b %e %Y %H:%M:%S')"; \
+	printf 'extern "C" const char kernelBuildDate[] = "%s";\n' \
+	        "$$stamp" > $(BUILDINFO); \
+	$(CXX) $(BUILDINFO_CXXFLAGS) -c $(BUILDINFO) -o $(BUILDINFO_OBJ); \
+	$(CXX) $(LDFLAGS) -o $@ $(OBJ) $(BUILDINFO_OBJ) $(LDLIBS)
 
 %.cpp.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -171,7 +184,7 @@ test: $(TESTBIN) $(CPUTESTBIN)
 	./$(CPUTESTBIN)
 
 clean:
-	rm -f $(OBJ) $(DEP) kernel.elf $(TARGET) $(RAMDISK) $(MKRAMDISK) \
-	  $(TESTBIN) $(CPUTESTBIN)
+	rm -f $(OBJ) $(DEP) $(BUILDINFO) $(BUILDINFO).tmp kernel.elf $(TARGET) \
+	  $(RAMDISK) $(MKRAMDISK) $(TESTBIN) $(CPUTESTBIN)
 
 -include $(DEP)
